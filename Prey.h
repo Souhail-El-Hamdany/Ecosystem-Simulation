@@ -8,7 +8,7 @@ class Prey : public Organism {
 	float detectionRange; // Range within which the prey can detect predators
 
 public:
-	Prey(sf::Vector2f position, float energy, float maxAge, float speed, float reproductionRate, float reproductionEnergyThreshold, float detectionRange);
+	Prey(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy, float reproductionRate, float reproductionEnergyThreshold, float detectionRange, std::mt19937& gen);
 
-	void move(float deltaTime) override;
+	void move(float deltaTime, sf::Vector2f direction) override;
 };

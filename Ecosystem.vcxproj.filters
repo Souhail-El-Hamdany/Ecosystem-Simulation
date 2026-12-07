@@ -30,6 +30,9 @@
     <ClCompile Include="Predator.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Ecosystem.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" />
@@ -42,6 +45,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Predator.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Ecosystem.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

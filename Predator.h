@@ -9,6 +9,6 @@ private:
 	float reproductionEnergyThreshold; // Minimum energy required to reproduce
 
 public:
-	Predator(sf::Vector2f position, float energy, float maxAge, float speed, float huntingRange, float huntingSuccessRate, float reproductionEnergyThreshold);
-	void move(float deltaTime) override;
+	Predator(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy, float huntingRange, float huntingSuccessRate, float reproductionEnergyThreshold, std::mt19937& gen);
+	void move(float deltaTime, sf::Vector2f direction) override;
 };
