@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "EcosystemConfig.h"
 
 Simulation::Simulation(float timeScale, sf::Clock clock)
     : ecosystem(400.0, 400.0), timeScale(timeScale), clock(clock) {
@@ -34,7 +35,7 @@ void Simulation::togglePause() {
 }
 
 void Simulation::startSim() {
-    ecosystem.populate(100, 10, 100);
+    ecosystem.populate(EcosystemConfig::PREY_COUNT, EcosystemConfig::PREDATOR_COUNT, EcosystemConfig::PLANT_COUNT);
 }
 
 EcosystemStats Simulation::getStats() const {

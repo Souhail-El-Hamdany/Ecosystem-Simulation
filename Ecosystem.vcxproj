@@ -26,12 +26,14 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Ecosystem.h" />
+    <ClInclude Include="EcosystemConfig.h" />
     <ClInclude Include="EcosystemStats.h" />
     <ClInclude Include="Organism.h" />
     <ClInclude Include="Predator.h" />
     <ClInclude Include="Prey.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Simulation.h" />
+    <ClInclude Include="spatialGrid.h" />
     <ClInclude Include="Vegetation.h" />
   </ItemGroup>
   <ItemGroup>
@@ -43,6 +45,7 @@
     <ClCompile Include="Prey.cpp" />
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="Simulation.cpp" />
+    <ClCompile Include="spatialGrid.cpp" />
     <ClCompile Include="Vegetation.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">

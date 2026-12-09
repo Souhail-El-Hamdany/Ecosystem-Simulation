@@ -7,12 +7,16 @@
 #include "Prey.h"
 #include "Predator.h"
 #include "EcosystemStats.h"
+#include "spatialGrid.h"
 #include <SFML/graphics.hpp>
 
 class Ecosystem {
 private:
 	std::vector<std::unique_ptr<Organism>> organisms; // Vector to hold all organisms in the ecosystem
 	std::vector<std::unique_ptr<Vegetation>> plants; // Vector to hold all plants
+	
+	SpatialGrid<Vegetation> plantGrid;
+	SpatialGrid<Prey> preyGrid;
 
 	float height; // Height of the ecosystem
 	float width; // Width of the ecosystem
@@ -36,7 +40,7 @@ public:
 	void handlePreyVegetationInteraction(Prey& prey, Vegetation& vegetation);
 
 	void reproduce(Organism& organism);
-	void plantSpawning();
+	void plantSpawning(float deltaTime);
 
 	EcosystemStats getStats() const;
 	void calculateAvgs();

@@ -46,8 +46,9 @@ float Organism::getEnergy() const {
 }
 
 void Organism::setDirection() {
-	float dx = static_cast<float>(gen() % 200 - 100) / 100.0f; // Random value between -1 and 1
-	float dy = static_cast<float>(gen() % 200 - 100) / 100.0f; // Random value between -1 and 1
+	std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+	float dx = dist(gen); // Random value between -1 and 1
+	float dy = dist(gen); // Random value between -1 and 1
 
 	float length = std::sqrt(dx * dx + dy * dy);
 	if (length > 0.0f) {
