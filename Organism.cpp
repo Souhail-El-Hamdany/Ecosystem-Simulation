@@ -1,5 +1,4 @@
 #include "Organism.h"
-#include <iostream>
 
 Organism::Organism(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy,
 	 float metabolismRate, float reproductionRate, float reproductionThreshold, float reproductionCost,
@@ -117,4 +116,16 @@ float Organism::getReproductionCost() const {
 
 bool Organism::isAlive() const {
 	return alive;
+}
+
+float Organism::getDirectionChangeTimer() const {
+	return directionChangeInterval;
+}
+
+void Organism::updateDirectionChangeTimer(float deltaTime) {
+	directionChangeInterval -= deltaTime;
+}
+
+void Organism::resetDirectionChangeTimer() {
+	directionChangeInterval = 3.0f;
 }

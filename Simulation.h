@@ -1,0 +1,28 @@
+#pragma once
+
+#include "Ecosystem.h"
+#include <SFML/System/Time.hpp>
+
+class Simulation {
+private:
+    Ecosystem ecosystem;
+
+    sf::Clock clock;
+
+    bool isRunning = true;
+    float accumulator = 0.0f;
+    const float fixedTimestep = 1.0f / 60.0f; // 60 FPS
+    const float maxAccumulator = 0.25f; // Cap to avoid spiral of death after hitches
+    float simTime = 0.0f;
+    float timeScale;
+public:
+    Simulation(float timeScale, sf::Clock clock);
+
+    void startSim();
+    void update();
+    void setTimeScale(float scale);
+    float getTimeScale() const { return timeScale; }
+    void togglePause();
+    bool isPaused() const { return !isRunning; }
+    EcosystemStats getStats() const;
+};

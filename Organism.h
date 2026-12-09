@@ -61,4 +61,7 @@ public:
 	bool isMovingToFood() const;
 	float getDetectionRange() const;
 	float getFeedingRate() const;
+	float getDirectionChangeTimer() const;
+	void updateDirectionChangeTimer(float deltaTime);
+	void resetDirectionChangeTimer();
 };

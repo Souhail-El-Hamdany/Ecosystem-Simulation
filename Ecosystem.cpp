@@ -55,9 +55,9 @@ void Ecosystem::populate(int preyNum, int predatorNum, int vegetationNum) {
 		sf::Vector2f position(x, y);
 		float  energy = 60.0f; // Initial energy for predator
 		float maxAge = 15.0f; // Maximum age for predator
-		float speed = 7.0f; // Speed for predator
+		float speed = 10.0f; // Speed for predator
 		float maxEnergy = 200.0f; // Maximum energy for predator
-		float metabolismRate = 5.0f; // Metabolism rate for predator
+		float metabolismRate = 2.0f; // Metabolism rate for predator
 		float reproductionRate = 0.1f; // Reproduction rate for predator
 		float reproductionThreshold = 70.0f; // Minimum energy required for reproduction
 		float huntingRange = 10.0f; // Detection range for predator hunting
@@ -102,13 +102,6 @@ void Ecosystem::update(float deltaTime) {
 	std::vector<Organism*> toReproduce;
 	for (auto& organism : organisms) {
 		if (!organism->isAlive()) {
-			std::cout << "Organism died" << std::endl;
-			if (auto* prey = dynamic_cast<Prey*>(organism.get())) {
-				stats.preyCount--;
-			}
-			else if (auto* predator = dynamic_cast<Predator*>(organism.get())) {
-				stats.predatorCount--;
-			}
 			continue;
 		}
 		organism->metabolize(deltaTime);
@@ -116,49 +109,59 @@ void Ecosystem::update(float deltaTime) {
 			organism->die();
 			continue;
 		}
-		if (organism->getEnergy() <= organism->getReproductionThreshold()) {
-				if (auto* prey = dynamic_cast<Prey*>(organism.get())) {
-					Vegetation* closestPlant = findNearestFood(*prey);
-					if (closestPlant) {
-						sf::Vector2f target_pos = closestPlant->getPosition();
-						float distanceToTarget = std::sqrt(std::pow(target_pos.x - prey->getPosition().x, 2) + std::pow(target_pos.y - prey->getPosition().y, 2));
-						if (distanceToTarget <= 1.0f) {
-							handlePreyVegetationInteraction(*prey, *closestPlant);
-							std::cout << "Prey ate vegetation" << std::endl;
-							continue;
-						}
-						prey->move(deltaTime, target_pos);
-						prey->setMovingToFood(true);
-					}
-					else {
-						// No food found, move randomly
-						// TODO: only change direction (randomly) after a specific interval
-						prey->setDirection();
-						prey->move(deltaTime, prey->getDirection());
-						prey->setMovingToFood(false);
-					}
+		if (auto* prey = dynamic_cast<Prey*>(organism.get())) {
+			Vegetation* closestPlant = findNearestFood(*prey);
+			if (closestPlant) {
+				sf::Vector2f target_pos = closestPlant->getPosition();
+				float distanceToTarget = std::sqrt(std::pow(target_pos.x - prey->getPosition().x, 2) + std::pow(target_pos.y - prey->getPosition().y, 2));
+				if (distanceToTarget <= 1.0f) {
+					handlePreyVegetationInteraction(*prey, *closestPlant);
+					continue;
 				}
-				else if (auto* predator = dynamic_cast<Predator*>(organism.get())) {
-					Prey* closestPrey = findNearestPrey(*predator);
-					if (closestPrey) {
-						sf::Vector2f target_pos = closestPrey->getPosition();
-						float distanceToTarget = std::sqrt(std::pow(target_pos.x - predator->getPosition().x, 2) + std::pow(target_pos.y - predator->getPosition().y, 2));
-						if (distanceToTarget <= 1.0f) {
-							handlePredatorPreyInteraction(*predator, *closestPrey);
-							continue;
-						}
-						predator->move(deltaTime, target_pos);
-						predator->setMovingToFood(true);
-					}
-					else {
-						// No prey found, move randomly
-						predator->setDirection();
-						predator->move(deltaTime, predator->getDirection());
-						predator->setMovingToFood(false);
-					}
-				}
+				prey->move(deltaTime, target_pos);
+				prey->setMovingToFood(true);
 			}
-		else {
+			else {
+				// No food found, move randomly
+				// TODO: only change direction (randomly) after a specific interval
+				if (prey->getDirectionChangeTimer() <= 0.0f) {
+					prey->setDirection();
+					prey->resetDirectionChangeTimer();
+				}
+				else {
+					prey->updateDirectionChangeTimer(deltaTime);
+				}
+				prey->move(deltaTime, prey->getDirection());
+				prey->setMovingToFood(false);
+			}
+		}
+		else if (auto* predator = dynamic_cast<Predator*>(organism.get())) {
+			Prey* closestPrey = findNearestPrey(*predator);
+			if (closestPrey) {
+				sf::Vector2f target_pos = closestPrey->getPosition();
+				float distanceToTarget = std::sqrt(std::pow(target_pos.x - predator->getPosition().x, 2) + std::pow(target_pos.y - predator->getPosition().y, 2));
+				if (distanceToTarget <= 1.0f) {
+					handlePredatorPreyInteraction(*predator, *closestPrey);
+					continue;
+				}
+				predator->move(deltaTime, target_pos);
+				predator->setMovingToFood(true);
+			}
+			else {
+				// No prey found, move randomly
+				if (predator->getDirectionChangeTimer() <= 0.0f) {
+					predator->setDirection();
+					predator->resetDirectionChangeTimer();
+				}
+				else {
+					predator->updateDirectionChangeTimer(deltaTime);
+				}
+				predator->move(deltaTime, predator->getDirection());
+				predator->setMovingToFood(false);
+			}
+		}
+
+		if (organism->getEnergy() > organism->getReproductionThreshold()) {
 			std::bernoulli_distribution reproduceDist(organism->getReproductionRate());
 			if (reproduceDist(gen)) {
 				toReproduce.push_back(organism.get());
@@ -168,10 +171,16 @@ void Ecosystem::update(float deltaTime) {
 	for (auto* organism : toReproduce) {
 		reproduce(*organism);
 	}
+	int deaths = 0;
 	organisms.erase(std::remove_if(organisms.begin(), organisms.end(),
-		[](const std::unique_ptr<Organism>& org) {
-			return !org->isAlive();
+		[&deaths](const std::unique_ptr<Organism>& org) {
+			bool dead = !org->isAlive();
+			if (dead) {
+				++deaths;
+			}
+			return dead;
 		}), organisms.end());
+	stats.deaths += deaths;
 	plants.erase(std::remove_if(plants.begin(), plants.end(),
 		[](const std::unique_ptr<Vegetation>& plant) {
 			return plant->getEnergy() <= 0.0f;
@@ -181,6 +190,19 @@ void Ecosystem::update(float deltaTime) {
 	}
 	plantSpawning();
 	handleBoundaries();
+
+	stats.preyCount = 0;
+	stats.predatorCount = 0;
+	for (const auto& organism : organisms) {
+		if (dynamic_cast<Prey*>(organism.get())) {
+			++stats.preyCount;
+		}
+		else if (dynamic_cast<Predator*>(organism.get())) {
+			++stats.predatorCount;
+		}
+	}
+	stats.vegetationCount = static_cast<int>(plants.size());
+	calculateAvgs();
 }
 
 const std::vector<std::unique_ptr<Organism>>& Ecosystem::getOrganisms() const {
@@ -190,6 +212,9 @@ const std::vector<std::unique_ptr<Organism>>& Ecosystem::getOrganisms() const {
 Vegetation* Ecosystem::findNearestFood(Prey& prey) {
 	Vegetation* closestPlant = nullptr;
 	for (auto& plant : plants) {
+		if (plant->getEnergy() <= 0.0f) {
+			continue;
+		}
 		float x = plant->getPosition().x;
 		float y = plant->getPosition().y;
 		float distance = std::sqrt((x - prey.getPosition().x) * (x - prey.getPosition().x) + (y - prey.getPosition().y) * (y - prey.getPosition().y));
@@ -215,6 +240,9 @@ Prey* Ecosystem::findNearestPrey(Predator& predator) {
 	float predatorY = predator.getPosition().y;
 	for (auto& organism: organisms) {
 		if (auto* prey = dynamic_cast<Prey*>(organism.get())) {
+			if (!prey->isAlive()) {
+				continue;
+			}
 			float x = prey->getPosition().x;
 			float y = prey->getPosition().y;
 			float distance = std::sqrt((x - predator.getPosition().x) * (x - predator.getPosition().x) + (y - predator.getPosition().y) * (y - predator.getPosition().y));
@@ -239,14 +267,11 @@ Prey* Ecosystem::findNearestPrey(Predator& predator) {
 void Ecosystem::handlePreyVegetationInteraction(Prey& prey, Vegetation& vegetation) {
 	prey.gainEnergy(vegetation.getEnergy() * prey.getFeedingRate());
 	vegetation.consume(vegetation.getEnergy());
-	stats.vegetationCount--;
-	std::cout << "Prey ate vegetation, energy: " << vegetation.getEnergy() << std::endl;
 }
 
 void Ecosystem::handlePredatorPreyInteraction(Predator& predator, Prey& prey) {
 	predator.gainEnergy(prey.getEnergy() * predator.getFeedingRate());
 	prey.die();
-	std::cout << "Prey eaten by predator, energy: " << predator.getEnergy() << std::endl;
 }
 
 void Ecosystem::reproduce(Organism& organism) {
@@ -267,7 +292,7 @@ void Ecosystem::reproduce(Organism& organism) {
 		predator->consumeEnergy(predator->getReproductionThreshold());
 		stats.predatorCount++;
 	}
-	std::cout << "Organism reproduced" << std::endl;
+	stats.births++;
 }
 
 void Ecosystem::plantSpawning() {
@@ -283,6 +308,10 @@ void Ecosystem::plantSpawning() {
 				float dx = std::uniform_real_distribution<float>(-1.0f, 1.0f)(gen);
 				float dy = std::uniform_real_distribution<float>(-1.0f, 1.0f)(gen);
 				sf::Vector2f newPosition = position + sf::Vector2f(dx, dy);
+				if (newPosition.x < 0.0f) newPosition.x += width;
+				else if (newPosition.x > width) newPosition.x -= width;
+				if (newPosition.y < 0.0f) newPosition.y += height;
+				else if (newPosition.y > height) newPosition.y -= height;
 				float starting_energy = 1.0f;
 				plants.push_back(std::make_unique<Vegetation>(newPosition, starting_energy, plant->getMaxEnergy(), plant->getRegenRate(), plant->getReproductionRate(), repThreshold));
 			}
@@ -295,14 +324,24 @@ EcosystemStats Ecosystem::getStats() const {
 }
 
 void Ecosystem::calculateAvgs() {
+	stats.avgPreyEnergy = 0.0f;
+	stats.avgPredatorEnergy = 0.0f;
+	int preyCount = 0;
+	int predatorCount = 0;
 	for (const auto& organism : organisms) {
 		if (auto* prey = dynamic_cast<Prey*>(organism.get())) {
 			stats.avgPreyEnergy += prey->getEnergy();
+			++preyCount;
 		}
 		else if (auto* predator = dynamic_cast<Predator*>(organism.get())) {
 			stats.avgPredatorEnergy += predator->getEnergy();
+			++predatorCount;
 		}
 	}
-	stats.avgPreyEnergy /= stats.preyCount;
-	stats.avgPredatorEnergy /= stats.predatorCount;
+	if (preyCount > 0) {
+		stats.avgPreyEnergy /= preyCount;
+	}
+	if (predatorCount > 0) {
+		stats.avgPredatorEnergy /= predatorCount;
+	}
 }
