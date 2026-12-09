@@ -49,7 +49,10 @@ void Organism::setDirection() {
 	float dx = static_cast<float>(gen() % 200 - 100) / 100.0f; // Random value between -1 and 1
 	float dy = static_cast<float>(gen() % 200 - 100) / 100.0f; // Random value between -1 and 1
 
-	direction = sf::Vector2f(dx / std::sqrt(dx * dx + dy * dy), dy / std::sqrt(dx * dx + dy * dy)); // normalize the direction vector
+	float length = std::sqrt(dx * dx + dy * dy);
+	if (length > 0.0f) {
+		direction = sf::Vector2f(dx / length, dy / length); // normalize the direction vector
+	}
 }
 
 void Organism::setPosition(const sf::Vector2f& newPosition) {

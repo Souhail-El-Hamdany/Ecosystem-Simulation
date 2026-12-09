@@ -7,6 +7,7 @@
 #include "Prey.h"
 #include "Predator.h"
 #include "EcosystemStats.h"
+#include <SFML/graphics.hpp>
 
 class Ecosystem {
 private:
@@ -39,5 +40,8 @@ public:
 
 	EcosystemStats getStats() const;
 	void calculateAvgs();
+	
+	std::pair<std::vector<sf::Vector2f>, std::vector<sf::Vector2f>> getPositions() const;
+	std::vector<sf::Vector2f> getPlantPositions() const;
 };
 

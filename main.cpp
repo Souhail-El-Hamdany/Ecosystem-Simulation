@@ -1,27 +1,42 @@
 #include <SFML/Graphics.hpp>
-#include <SFML/System/Sleep.hpp>
 #include <iostream>
 #include "Simulation.h"
-
-
+#include "Renderer.h"
 
 int main() {
-	sf::Clock clock;
-	Simulation sim(1.0f, clock);
+    sf::RenderWindow window(sf::VideoMode({ 400, 400 }), "Ecosystem Simulation");
+    Simulation sim(1.0f, sf::Clock());
+    Renderer renderer(window, sim);
+    
+    sim.startSim();
+    while (window.isOpen()) {
+        while (const std::optional event = window.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) {
+                window.close();
+            }
 
-	sim.startSim();
-	for (int i = 0; i < 600; ++i) {
-		sim.update();
-		std::cout << "Frame " << i << std::endl;
-		sf::sleep(sf::milliseconds(16)); // let real time pass so the fixed timestep accumulator advances
-		if (i % 100 == 0) {
-			EcosystemStats stats = sim.getStats();
-			std::cout << "Average Prey Energy: " << stats.avgPreyEnergy << std::endl;
-			std::cout << "Average Predator Energy: " << stats.avgPredatorEnergy << std::endl;
-			std::cout << "Preys: " << stats.preyCount << std::endl;
-			std::cout << "Predators: " << stats.predatorCount << std::endl;
-			std::cout << "Vegetation: " << stats.vegetationCount << std::endl;
-		}
-	}
-	return 0;
-} 
+            if (const auto* keyEvent = event->getIf<sf::Event::KeyPressed>()) {
+                if (keyEvent->code == sf::Keyboard::Key::Space) {
+                    sim.togglePause(); // Toggle the paused state of the simulation
+                }
+                if (keyEvent->code == sf::Keyboard::Key::Up) {
+                    sim.setTimeScale(sim.getTimeScale() + 0.5f); // Increase the time scale
+                }
+                if (keyEvent->code == sf::Keyboard::Key::Down) {
+                    sim.setTimeScale(sim.getTimeScale() - 0.5f); // Decrease the time scale
+                }
+                if (keyEvent->code == sf::Keyboard::Key::Escape) {
+                    window.close(); // Close the window
+                }
+                if (keyEvent->code == sf::Keyboard::Key::R) {
+                    sim.startSim(); // Restart the simulation
+                }
+            }
+        }
+
+        sim.update();
+        renderer.render();
+    }
+    
+    return 0;
+}

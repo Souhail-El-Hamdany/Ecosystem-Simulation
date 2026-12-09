@@ -30,6 +30,7 @@
     <ClInclude Include="Organism.h" />
     <ClInclude Include="Predator.h" />
     <ClInclude Include="Prey.h" />
+    <ClInclude Include="Renderer.h" />
     <ClInclude Include="Simulation.h" />
     <ClInclude Include="Vegetation.h" />
   </ItemGroup>
@@ -40,6 +41,7 @@
     <ClCompile Include="Organism.cpp" />
     <ClCompile Include="Predator.cpp" />
     <ClCompile Include="Prey.cpp" />
+    <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="Simulation.cpp" />
     <ClCompile Include="Vegetation.cpp" />
   </ItemGroup>

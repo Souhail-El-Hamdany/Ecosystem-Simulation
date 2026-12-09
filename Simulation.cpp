@@ -1,7 +1,7 @@
 #include "Simulation.h"
 
 Simulation::Simulation(float timeScale, sf::Clock clock)
-    : ecosystem(1000.0f, 700.0f), timeScale(timeScale), clock(clock) {
+    : ecosystem(400.0, 400.0), timeScale(timeScale), clock(clock) {
 }
 
 void Simulation::update() {
@@ -34,9 +34,17 @@ void Simulation::togglePause() {
 }
 
 void Simulation::startSim() {
-    ecosystem.populate(1000, 1000, 1000);
+    ecosystem.populate(100, 10, 100);
 }
 
 EcosystemStats Simulation::getStats() const {
     return ecosystem.getStats();
+}
+
+std::pair<std::vector<sf::Vector2f>, std::vector<sf::Vector2f>> Simulation::getPositions() const {
+    return ecosystem.getPositions();
+}
+
+std::vector<sf::Vector2f> Simulation::getPlantPositions() const {
+    return ecosystem.getPlantPositions();
 }
