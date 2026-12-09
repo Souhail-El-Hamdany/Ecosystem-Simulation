@@ -1,17 +1,30 @@
 #include "Organism.h"
+#include <iostream>
 
-Organism::Organism(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy, std::mt19937 gen)
-	: position(position), energy(energy), age(0.0f), maxAge(maxAge), speed(speed), maxEnergy(maxEnergy), alive(true), direction({0.0f, 0.0f}), directionChangeInterval(2.0f), gen(gen) {
+Organism::Organism(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy,
+	 float metabolismRate, float reproductionRate, float reproductionThreshold, float reproductionCost,
+	 float feedingRate, float detectionRange, std::mt19937 gen)
+	: position(position), energy(energy), age(0.0f), maxAge(maxAge), speed(speed), maxEnergy(maxEnergy),
+	 metabolismRate(metabolismRate), reproductionRate(reproductionRate), reproductionThreshold(reproductionThreshold),
+	 reproductionCost(reproductionCost), feedingRate(feedingRate), detectionRange(detectionRange), movingToFood(false), alive(true),
+	 direction({0.0f, 0.0f}), directionChangeInterval(2.0f), gen(gen) {
 }
 
-void Organism::changeEnergy(float amount) {
+void Organism::gainEnergy(float amount) {
 	if (alive) {
 		energy += amount;
-		if (energy <= 0) {
-			alive = false;
-		}
 		if (energy > maxEnergy) {
 			energy = maxEnergy;
+		}
+	}
+}
+
+void Organism::consumeEnergy(float amount) {
+	if (alive) {
+		energy -= amount;
+		if (energy <= 0) {
+			energy = 0;
+			alive = false;
 		}
 	}
 }
@@ -46,4 +59,62 @@ void Organism::setPosition(const sf::Vector2f& newPosition) {
 
 sf::Vector2f Organism::getDirection() const {
 	return direction;
+}
+
+void Organism::metabolize(float deltaTime) {
+	if (alive) {
+		consumeEnergy(metabolismRate * deltaTime);
+	}
+}
+
+void Organism::setMovingToFood(bool movingTF) {
+	movingToFood = movingTF;
+}
+
+bool Organism::isMovingToFood() const {
+	return movingToFood;
+}
+
+float Organism::getReproductionThreshold() const {
+	return reproductionThreshold;
+}
+
+void Organism::die() {
+	alive = false;
+}
+
+float Organism::getDetectionRange() const {
+	return detectionRange;
+}
+
+float Organism::getFeedingRate() const {
+	return feedingRate;
+}
+
+float Organism::getMaxAge() const {
+	return maxAge;
+}
+
+float Organism::getSpeed() const {
+	return speed;
+}
+
+float Organism::getMaxEnergy() const {
+	return maxEnergy;
+}
+
+float Organism::getMetabolismRate() const {
+	return metabolismRate;
+}
+
+float Organism::getReproductionRate() const {
+	return reproductionRate;
+}
+
+float Organism::getReproductionCost() const {
+	return reproductionCost;
+}
+
+bool Organism::isAlive() const {
+	return alive;
 }

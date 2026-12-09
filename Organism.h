@@ -14,6 +14,13 @@ protected:
 	float maxAge;
 	float speed;
 	float maxEnergy;
+	float metabolismRate; // Rate at which energy is consumed
+	float reproductionRate; // Probability of reproducing
+	float reproductionThreshold; // Energy level required for reproduction
+	float reproductionCost; // Energy cost for reproduction
+	float feedingRate; // Rate at which energy is gained from feeding
+	float detectionRange;
+	bool movingToFood;
 	bool alive;
 
 	sf::Vector2f direction; // Direction of movement
@@ -22,17 +29,36 @@ protected:
 	std::mt19937 gen; // Random number generator for direction changes
 
 public:
-	Organism(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy, std::mt19937 gen);
+	Organism(sf::Vector2f position, float energy, float maxAge,
+		 float speed, float maxEnergy, float metabolismRate,
+		 float reproductionRate, float reproductionThreshold,
+		 float reproductionCost, float feedingRate, float detectionRange, std::mt19937 gen);
 
 	virtual ~Organism() = default;
 
 	virtual void move(float deltaTime, sf::Vector2f direction) = 0;
-	void changeEnergy(float amount);
+	virtual 
+	void gainEnergy(float amount);
+	void consumeEnergy(float amount);
 	void ageOneYear();
+	void metabolize(float deltaTime);
+
 	bool isAlive() const;
+	void die();
 	sf::Vector2f getPosition() const;
 	void setPosition(const sf::Vector2f& newPosition);
 	float getEnergy() const;
+	float getReproductionThreshold() const;
+	float getMaxAge() const;
+	float getSpeed() const;
+	float getMaxEnergy() const;
+	float getMetabolismRate() const;
+	float getReproductionRate() const;
+	float getReproductionCost() const;
 	void setDirection();
 	sf::Vector2f getDirection() const;
+	void setMovingToFood(bool movingToFood);
+	bool isMovingToFood() const;
+	float getDetectionRange() const;
+	float getFeedingRate() const;
 };

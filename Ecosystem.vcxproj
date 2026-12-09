@@ -19,13 +19,6 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Ecosystem.cpp" />
-    <ClCompile Include="main.cpp" />
-    <ClCompile Include="Organism.cpp" />
-    <ClCompile Include="Predator.cpp" />
-    <ClCompile Include="Prey.cpp" />
-  </ItemGroup>
-  <ItemGroup>
     <None Include="README.md">
       <SubType>
       </SubType>
@@ -33,9 +26,20 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Ecosystem.h" />
+    <ClInclude Include="EcosystemStats.h" />
     <ClInclude Include="Organism.h" />
     <ClInclude Include="Predator.h" />
     <ClInclude Include="Prey.h" />
+    <ClInclude Include="Vegetation.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Ecosystem.cpp" />
+    <ClCompile Include="EcosystemStats.cpp" />
+    <ClCompile Include="main.cpp" />
+    <ClCompile Include="Organism.cpp" />
+    <ClCompile Include="Predator.cpp" />
+    <ClCompile Include="Prey.cpp" />
+    <ClCompile Include="Vegetation.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
@@ -130,15 +134,10 @@
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>C:\Users\Admin\source\SFML3\include</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\Users\Admin\source\SFML3\lib</AdditionalLibraryDirectories>
-      <AdditionalDependencies>sfml-graphics-d.lib;
-sfml-window-d.lib;
-sfml-system-d.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <EnableSegmentHeap>true</EnableSegmentHeap>
@@ -153,15 +152,10 @@ sfml-system-d.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>C:\Users\Admin\source\SFML3\include</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\Users\Admin\source\SFML3\lib</AdditionalLibraryDirectories>
-      <AdditionalDependencies>sfml-graphics.lib
-;sfml-window.lib
-;sfml-system.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <EnableSegmentHeap>true</EnableSegmentHeap>

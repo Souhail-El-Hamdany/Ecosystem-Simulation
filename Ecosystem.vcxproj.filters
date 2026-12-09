@@ -18,37 +18,49 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <None Include="README.md" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Ecosystem.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Vegetation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Prey.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Organism.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Predator.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="EcosystemStats.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
     <ClCompile Include="main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Organism.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Prey.cpp">
+    <ClCompile Include="Predator.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Predator.cpp">
+    <ClCompile Include="Vegetation.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Ecosystem.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="README.md" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="Organism.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Prey.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Predator.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Ecosystem.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
+    <ClCompile Include="Prey.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="EcosystemStats.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>
