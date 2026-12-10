@@ -37,6 +37,7 @@ int main() {
         sim.update();
         renderer.render();
     }
-    
+
+    sim.save();
     return 0;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <vector>
 #include <SFML/Graphics.hpp>
 
@@ -19,7 +20,8 @@ private:
 public:
     SpatialGrid(float width, float height, float cellSize);
 
-    void rebuildGrid(const std::vector<T*>& objects);
+    // Rebuilds the grid from owned objects, skipping dead ones (isAlive()).
+    void rebuildGrid(const std::vector<std::unique_ptr<T>>& objects);
     void clear();
 
     template<typename Func>

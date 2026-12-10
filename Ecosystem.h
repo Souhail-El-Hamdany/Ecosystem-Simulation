@@ -12,34 +12,48 @@
 
 class Ecosystem {
 private:
-	std::vector<std::unique_ptr<Organism>> organisms; // Vector to hold all organisms in the ecosystem
+	std::mt19937 gen; // Shared random number generator (referenced by all organisms)
+
+	std::vector<std::unique_ptr<Prey>> prey; // Prey organisms (typed to avoid runtime casts)
+	std::vector<std::unique_ptr<Predator>> predators; // Predator organisms
 	std::vector<std::unique_ptr<Vegetation>> plants; // Vector to hold all plants
-	
+
+	// Corpses are kept for one extra frame so cached target pointers held by
+	// organisms can be validated (isAlive/getEnergy) before the objects are
+	// actually destroyed. Cleared at the start of each cleanup pass.
+	std::vector<std::unique_ptr<Organism>> graveyard;
+	std::vector<std::unique_ptr<Vegetation>> plantGraveyard;
+
+	// Reusable per-frame scratch buffers. Cleared (not reallocated) at the
+	// top of update() so their capacity is retained between frames.
+	std::vector<Prey*> toReproducePrey;
+	std::vector<Predator*> toReproducePredators;
+
 	SpatialGrid<Vegetation> plantGrid;
 	SpatialGrid<Prey> preyGrid;
+	SpatialGrid<Predator> predatorGrid;
 
 	float height; // Height of the ecosystem
 	float width; // Width of the ecosystem
-
-	std::mt19937 gen; // Random number generator for creating organisms at random positions
 
 	EcosystemStats stats{};
 public:
 	Ecosystem(float height, float width);
 
-	void addOrganism(std::unique_ptr<Organism> organism); // Method to add an organism to the ecosystem
-	void addPlant(std::unique_ptr<Vegetation> plant); // Method to add a plant to the ecosystem
 	void populate(int preyNum, int predatorNum, int vegetationNum); // Method to populate the ecosystem with organisms and vegetation initially
 	void update(float deltaTime); // Method to update the state of the ecosystem over time
 	void handleBoundaries(); // Method to handle organisms reaching the boundaries of the ecosystem
-	const std::vector<std::unique_ptr<Organism>>& getOrganisms() const; // Method to get the vector of organisms
 
-	Vegetation* findNearestFood(Prey& prey);
-	Prey* findNearestPrey(Predator& predator);
+	// Cached-target sensing: re-queries the spatial grid every
+	// SENSE_INTERVAL_TICKS ticks, or immediately when the cached target dies.
+	Predator* senseThreat(Prey& prey);
+	Vegetation* senseFood(Prey& prey);
+	Prey* senseQuarry(Predator& predator);
 	void handlePredatorPreyInteraction(Predator& predator, Prey& prey);
 	void handlePreyVegetationInteraction(Prey& prey, Vegetation& vegetation);
 
-	void reproduce(Organism& organism);
+	void reproduce(Prey& prey);
+	void reproduce(Predator& predator);
 	void plantSpawning(float deltaTime);
 
 	EcosystemStats getStats() const;

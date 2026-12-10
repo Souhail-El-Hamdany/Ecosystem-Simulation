@@ -26,13 +26,13 @@ protected:
 	sf::Vector2f direction; // Direction of movement
 	float directionChangeInterval; // Time interval after which the direction changes
 
-	std::mt19937 gen; // Random number generator for direction changes
+	std::mt19937& gen; // Shared random number generator (owned by Ecosystem)
 
 public:
 	Organism(sf::Vector2f position, float energy, float maxAge,
 		 float speed, float maxEnergy, float metabolismRate,
 		 float reproductionRate, float reproductionThreshold,
-		 float reproductionCost, float feedingRate, float detectionRange, std::mt19937 gen);
+		 float reproductionCost, float feedingRate, float detectionRange, std::mt19937& gen);
 
 	virtual ~Organism() = default;
 

@@ -1,11 +1,14 @@
 #pragma once
 
 #include "Ecosystem.h"
+#include "SimSnapshot.h"
+#include "DataLogger.h"
 #include <SFML/System/Time.hpp>
 
 class Simulation {
 private:
     Ecosystem ecosystem;
+    DataLogger logger;
 
     sf::Clock clock;
 
@@ -14,8 +17,11 @@ private:
     const float fixedTimestep = 1.0f / 60.0f; // 60 FPS
     const float maxAccumulator = 0.25f; // Cap to avoid spiral of death after hitches
     float simTime = 0.0f;
+    float lastLogTime = 0.0f;
     float timeScale;
+
 public:
+    void save();
     Simulation(float timeScale, sf::Clock clock);
 
     void startSim();

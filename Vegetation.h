@@ -19,6 +19,7 @@ public:
 
 	sf::Vector2f getPosition() const;
 	float getEnergy() const;
+	bool isAlive() const { return energy > 0.0f; }
 
 	float getReproductionRate() const;
 	float getReproductionThreshold() const;

@@ -2,7 +2,7 @@
 
 Organism::Organism(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy,
 	 float metabolismRate, float reproductionRate, float reproductionThreshold, float reproductionCost,
-	 float feedingRate, float detectionRange, std::mt19937 gen)
+	 float feedingRate, float detectionRange, std::mt19937& gen)
 	: position(position), energy(energy), age(0.0f), maxAge(maxAge), speed(speed), maxEnergy(maxEnergy),
 	 metabolismRate(metabolismRate), reproductionRate(reproductionRate), reproductionThreshold(reproductionThreshold),
 	 reproductionCost(reproductionCost), feedingRate(feedingRate), detectionRange(detectionRange), movingToFood(false), alive(true),

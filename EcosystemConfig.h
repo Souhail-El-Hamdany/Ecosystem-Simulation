@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 
 // Central tuning parameters for the ecosystem simulation.
 // Rates marked "per second" are probabilities per simulated second
@@ -6,6 +7,7 @@
 // Distances are in pixels, energies in abstract units.
 
 namespace EcosystemConfig {
+	inline const std::string DATA_LOG_FILE = "simulation_data.csv";
 
 	// ---- Initial population (used by Simulation::startSim) ----
 	inline constexpr int PREY_COUNT = 150;
@@ -18,7 +20,7 @@ namespace EcosystemConfig {
 	inline constexpr float PLANT_REGEN_RATE = 4.0f;          // energy/sec
 	inline constexpr float PLANT_REPRO_RATE = 1.0f;           // per second, while above threshold
 	inline constexpr float PLANT_REPRO_THRESHOLD = 30.0f;
-	inline constexpr float PLANT_MAX_COUNT = 400;             // carrying capacity
+	inline constexpr float PLANT_MAX_COUNT = 800;             // generous carrying capacity
 	inline constexpr float PLANT_SPAWN_RADIUS = 20.0f;        // max offset from parent
 	inline constexpr float PLANT_CHILD_ENERGY = 15.0f;        // energy newborn plants start with
 
@@ -31,6 +33,9 @@ namespace EcosystemConfig {
 	inline constexpr float PREY_REPRO_THRESHOLD = 50.0f;
 	inline constexpr float PREY_FEEDING_RATE = 1.0f;
 	inline constexpr float PREY_DETECTION_RANGE = 90.0f;
+	inline constexpr float PREY_CHILD_ENERGY = 15.0f;        // energy newborn prey start with
+	inline constexpr float PREY_MAX_COUNT = 800;              // generous carrying capacity
+	inline constexpr float PREY_SPAWN_RADIUS = 20.0f;        // max offset from parent
 
 	// ---- Predator ----
 	inline constexpr float PREDATOR_INIT_ENERGY = 80.0f;
@@ -42,8 +47,14 @@ namespace EcosystemConfig {
 	inline constexpr float PREDATOR_HUNTING_SUCCESS = 0.7f;   // chance a catch succeeds
 	inline constexpr float PREDATOR_REPRO_THRESHOLD = 120.0f;
 	inline constexpr float PREDATOR_FEEDING_RATE = 0.8f;
+	inline constexpr float PREDATOR_SPAWN_RADIUS = 20.0f;        // max offset from parent
+	inline constexpr float PREDATOR_CHILD_ENERGY = 40.0f;        // energy newborn predators start with
+	inline constexpr float PREDATOR_MAX_COUNT = 250;             // generous carrying capacity
+
+	// ---- Spatial grid ----
+	inline constexpr float GRID_CELL_SIZE = 100.0f;        // spatial hash cell edge length
 
 	// ---- Shared ----
+	inline constexpr int SENSE_INTERVAL_TICKS = 5;        // ticks between target re-queries
 	inline constexpr float MAX_AGE = 120.0f;                  // currently unused (see notes)
-	inline constexpr float OFFSPRING_ENERGY_FRACTION = 0.5f;  // child starts with this fraction of repro threshold
 }

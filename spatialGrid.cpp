@@ -1,7 +1,9 @@
 #include "spatialGrid.h"
 #include "Vegetation.h"
 #include "Prey.h"
+#include "Predator.h"
 
+#include <algorithm>
 #include <cmath>
 
 template<typename T>
@@ -34,11 +36,13 @@ int SpatialGrid<T>::cellIndex(sf::Vector2f pos) const {
 }
 
 template<typename T>
-void SpatialGrid<T>::rebuildGrid(const std::vector<T*>& objects) {
+void SpatialGrid<T>::rebuildGrid(const std::vector<std::unique_ptr<T>>& objects) {
     clear();
 
-    for (T* obj : objects) {
-        cells[cellIndex(obj->getPosition())].push_back(obj);
+    for (const auto& obj : objects) {
+        if (obj->isAlive()) {
+            cells[cellIndex(obj->getPosition())].push_back(obj.get());
+        }
     }
 }
 
@@ -49,6 +53,10 @@ void SpatialGrid<T>::forEachInRadius(sf::Vector2f pos, float radius, Func&& func
     int maxX = cellX(pos.x + radius);
     int minY = cellY(pos.y - radius);
     int maxY = cellY(pos.y + radius);
+    
+    if (minX > maxX || minY > maxY) {
+        return;
+    }
     
     for (int y = minY; y <= maxY; ++y) {
         for (int x = minX; x <= maxX; ++x) {
@@ -74,19 +82,46 @@ void SpatialGrid<T>::clear() {
 template<typename T>
 T* SpatialGrid<T>::nearest(sf::Vector2f position, float maxDistance) const {
     T* best = nullptr;
-    float bestDist = maxDistance;
-    forEachInRadius(position, maxDistance, [&](T* item){
-            sf::Vector2f itemPos = item->getPosition();
-            float dx = std::fabs(itemPos.x - position.x);
-            float dy = std::fabs(itemPos.y - position.y);
-            float dist = std::sqrt(dx * dx + dy * dy);
-            if (dist < bestDist) {
-                bestDist = dist;
-                best = item;
+    float bestDistSquared = maxDistance * maxDistance;
+
+    const int minX = cellX(position.x - maxDistance);
+    const int maxX = cellX(position.x + maxDistance);
+    const int minY = cellY(position.y - maxDistance);
+    const int maxY = cellY(position.y + maxDistance);
+
+    for (int y = minY; y <= maxY; ++y) {
+        for (int x = minX; x <= maxX; ++x) {
+            const int idx = y * gridWidth + x;
+
+            // Skip cells whose closest point to `position` is already farther
+            // than the best distance found so far - they cannot contain a
+            // closer object. This prunes corner cells outside the search
+            // circle and tightens as `best` improves.
+            const float cellLeft = static_cast<float>(x) * cellSize;
+            const float cellTop = static_cast<float>(y) * cellSize;
+            const float closestX = std::clamp(position.x, cellLeft, cellLeft + cellSize);
+            const float closestY = std::clamp(position.y, cellTop, cellTop + cellSize);
+            const float cdx = closestX - position.x;
+            const float cdy = closestY - position.y;
+            if (cdx * cdx + cdy * cdy > bestDistSquared) {
+                continue;
             }
-        });
+
+            for (T* item : cells[idx]) {
+                sf::Vector2f itemPos = item->getPosition();
+                const float dx = itemPos.x - position.x;
+                const float dy = itemPos.y - position.y;
+                const float distSquared = dx * dx + dy * dy;
+                if (distSquared < bestDistSquared) {
+                    bestDistSquared = distSquared;
+                    best = item;
+                }
+            }
+        }
+    }
     return best;
 }
 
 template class SpatialGrid<Vegetation>;
 template class SpatialGrid<Prey>;
+template class SpatialGrid<Predator>;
