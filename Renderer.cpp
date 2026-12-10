@@ -1,50 +1,80 @@
 #include "Renderer.h"
 #include "Simulation.h"
 #include <SFML/Graphics.hpp>
+#include <cmath>
 #include <iostream>
 #include <string>
 
-Renderer::Renderer(sf::RenderWindow& window, const Simulation& simulation) : window(window), simulation(simulation) {}
+namespace {
+constexpr int CIRCLE_SEGMENTS = 12;
+constexpr float TWO_PI = 6.28318530717958647692f;
+
+// Appends a triangle-fan circle (as individual triangles) to a VertexArray.
+void appendCircle(sf::VertexArray& array, sf::Vector2f center, float radius, sf::Color color) {
+    for (int i = 0; i < CIRCLE_SEGMENTS; ++i) {
+        const float a0 = TWO_PI * static_cast<float>(i) / CIRCLE_SEGMENTS;
+        const float a1 = TWO_PI * static_cast<float>(i + 1) / CIRCLE_SEGMENTS;
+        sf::Vertex v[3];
+        v[0].position = center;
+        v[0].color = color;
+        v[1].position = { center.x + radius * std::cos(a0), center.y + radius * std::sin(a0) };
+        v[1].color = color;
+        v[2].position = { center.x + radius * std::cos(a1), center.y + radius * std::sin(a1) };
+        v[2].color = color;
+        for (const auto& vertex : v) {
+            array.append(vertex);
+        }
+    }
+}
+}
+
+Renderer::Renderer(sf::RenderWindow& window, const Simulation& simulation)
+    : window(window), simulation(simulation), text(font) {
+    fontLoaded = font.openFromFile("C:/Windows/Fonts/arial.ttf");
+    text.setCharacterSize(16);
+    text.setFillColor(sf::Color::White);
+    text.setPosition({ 10.f, 10.f });
+
+    predators.setPrimitiveType(sf::PrimitiveType::Triangles);
+    prey.setPrimitiveType(sf::PrimitiveType::Triangles);
+    plants.setPrimitiveType(sf::PrimitiveType::Triangles);
+}
 
 void Renderer::render() {
     window.clear();
-    
-    // Render organisms
-    auto positions = simulation.getPositions();
-    for (const auto& position : positions.first) {
-        sf::CircleShape predator(5.f);
-        predator.setPosition(position);
-        predator.setFillColor(sf::Color::Red);
-        window.draw(predator);
+
+    // Reuse member buffers; clear() keeps their capacity.
+    simulation.getPositions(predatorPositions, preyPositions);
+    simulation.getPlantPositions(plantPositions);
+
+    predators.clear();
+    for (const auto& position : predatorPositions) {
+        appendCircle(predators, position, 5.f, sf::Color::Red);
     }
-    
-    for (const auto& position : positions.second) {
-        sf::CircleShape prey(3.f);
-        prey.setPosition(position);
-        prey.setFillColor(sf::Color::Yellow);
-        window.draw(prey);
+    window.draw(predators);
+
+    prey.clear();
+    for (const auto& position : preyPositions) {
+        appendCircle(prey, position, 3.f, sf::Color::Yellow);
     }
-    
-    // Render plants
-    auto plantPositions = simulation.getPlantPositions();
+    window.draw(prey);
+
+    plants.clear();
     for (const auto& position : plantPositions) {
-        sf::CircleShape plant(2.f);
-        plant.setPosition(position);
-        plant.setFillColor(sf::Color::Green);
-        window.draw(plant);
+        appendCircle(plants, position, 2.f, sf::Color::Green);
     }
+    window.draw(plants);
+
     updateStats();
     window.display();
 }
 
 void Renderer::updateStats() {
-    sf::Font font("C:/Windows/Fonts/arial.ttf");
-    sf::Text text(font);
+    if (!fontLoaded) {
+        return;
+    }
     EcosystemStats stats = simulation.getStats();
     text.setString("Prey: " + std::to_string(stats.preyCount) + "\nPredators: " + std::to_string(stats.predatorCount) + "\nPlants: " + std::to_string(stats.vegetationCount) + "FPS: " + std::to_string(FPS()));
-    text.setPosition({ 10.f, 10.f });
-    text.setCharacterSize(16);
-    text.setFillColor(sf::Color::White);
     window.draw(text);
 }
 

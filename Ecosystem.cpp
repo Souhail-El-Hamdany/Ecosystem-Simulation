@@ -11,8 +11,27 @@
 #include <algorithm>
 #include <cmath>
 
-Ecosystem::Ecosystem(float height, float width) 
-	: height(height), width(width), plantGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), preyGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), predatorGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), gen(std::random_device{}()) {
+namespace {
+// Shortest signed offset from `from` to `to` on a torus of the given extent.
+// Used for steering and proximity checks so organisms behave consistently
+// with the wraparound world boundaries and the spatial grids.
+sf::Vector2f toroidalDelta(sf::Vector2f from, sf::Vector2f to, float w, float h) {
+	float dx = to.x - from.x;
+	if (dx > w * 0.5f) dx -= w;
+	else if (dx < -w * 0.5f) dx += w;
+	float dy = to.y - from.y;
+	if (dy > h * 0.5f) dy -= h;
+	else if (dy < -h * 0.5f) dy += h;
+	return sf::Vector2f(dx, dy);
+}
+}
+
+Ecosystem::Ecosystem(float height, float width, unsigned int seed)
+	: height(height), width(width), plantGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), preyGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), predatorGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), gen(seed) {
+}
+
+void Ecosystem::setSeed(unsigned int seed) {
+	gen.seed(seed);
 }
 
 void Ecosystem::populate(int preyNum, int predatorNum, int vegetationNum) {
@@ -83,25 +102,27 @@ void Ecosystem::update(float deltaTime) {
 	toReproducePrey.clear();
 	toReproducePredators.clear();
 
-	// Rebuild spatial grids once per frame, before any organism moves.
+	// Rebuild the spatial grids the prey loop senses against, before any
+	// organism moves. preyGrid is rebuilt separately after the prey loop,
+	// once prey positions are final for this frame.
 	// Newborns/deaths from this frame won't appear in the grids until next frame.
 	// The grids filter out dead objects themselves, so no intermediate
 	// "alive" lists are needed.
 	{
 		ScopedTimer timer("update.rebuildGrids");
 		plantGrid.rebuildGrid(plants);
-		preyGrid.rebuildGrid(prey);
 		predatorGrid.rebuildGrid(predators);
 	}
 
 	{
-	ScopedTimer timer("update.organismLoop");
+	ScopedTimer timer("update.preyLoop");
 	for (auto& p : prey) {
 		if (!p->isAlive()) {
 			continue;
 		}
 		p->metabolize(deltaTime);
-		if (p->getEnergy() <= 0.1f) {
+		p->updateAge(deltaTime);
+		if (!p->isAlive() || p->getEnergy() <= 0.1f) {
 			p->die();
 			continue;
 		}
@@ -110,23 +131,25 @@ void Ecosystem::update(float deltaTime) {
 		Predator* closestPredator = senseThreat(*p);
 		if (closestPredator) {
 			// Prey runs away from predators
-			sf::Vector2f direction = p->getPosition() - closestPredator->getPosition();
+			sf::Vector2f direction = toroidalDelta(closestPredator->getPosition(), p->getPosition(), width, height);
 			float length = std::sqrt(direction.x * direction.x + direction.y * direction.y);
 			if (length > 0.0f) {
 				direction /= length;
 			}
 			p->move(deltaTime, direction);
+			continue;
 		}
 		Vegetation* closestPlant = senseFood(*p);
 		if (closestPlant) {
 			sf::Vector2f target_pos = closestPlant->getPosition();
-			double distanceToTarget = std::sqrt(std::pow(target_pos.x - p->getPosition().x, 2) + std::pow(target_pos.y - p->getPosition().y, 2));
-			if (distanceToTarget <= 1.0) {
+			sf::Vector2f offset = toroidalDelta(p->getPosition(), target_pos, width, height);
+			const float distSquared = offset.x * offset.x + offset.y * offset.y;
+			if (distSquared <= 1.0f) {
 				handlePreyVegetationInteraction(*p, *closestPlant);
 				continue;
 			}
-			sf::Vector2f direction = target_pos - p->getPosition();
-			float length = std::sqrt(direction.x * direction.x + direction.y * direction.y);
+			sf::Vector2f direction = offset;
+			const float length = std::sqrt(distSquared);
 			if (length > 0.0f) {
 				direction /= length;
 			}
@@ -154,12 +177,22 @@ void Ecosystem::update(float deltaTime) {
 			}
 		}
 	}
+	}
+	// Prey moved this frame, so rebuild preyGrid before predators sense
+	// quarry: otherwise a prey that crossed a cell boundary could be missed.
+	{
+		ScopedTimer timer("update.rebuildPreyGrid");
+		preyGrid.rebuildGrid(prey);
+	}
+	{
+	ScopedTimer timer("update.predatorLoop");
 	for (auto& p : predators) {
 		if (!p->isAlive()) {
 			continue;
 		}
 		p->metabolize(deltaTime);
-		if (p->getEnergy() <= 0.1f) {
+		p->updateAge(deltaTime);
+		if (!p->isAlive() || p->getEnergy() <= 0.1f) {
 			p->die();
 			continue;
 		}
@@ -167,13 +200,14 @@ void Ecosystem::update(float deltaTime) {
 		Prey* closestPrey = senseQuarry(*p);
 		if (closestPrey) {
 			sf::Vector2f target_pos = closestPrey->getPosition();
-			double distanceToTarget = std::sqrt(std::pow(target_pos.x - p->getPosition().x, 2) + std::pow(target_pos.y - p->getPosition().y, 2));
-			if (distanceToTarget <= 1.0) {
+			sf::Vector2f offset = toroidalDelta(p->getPosition(), target_pos, width, height);
+			const float distSquared = offset.x * offset.x + offset.y * offset.y;
+			if (distSquared <= 1.0f) {
 				handlePredatorPreyInteraction(*p, *closestPrey);
 				continue;
 			}
-			sf::Vector2f direction = target_pos - p->getPosition();
-			float length = std::sqrt(direction.x * direction.x + direction.y * direction.y);
+			sf::Vector2f direction = offset;
+			const float length = std::sqrt(distSquared);
 			if (length > 0.0f) {
 				direction /= length;
 			}
@@ -204,10 +238,15 @@ void Ecosystem::update(float deltaTime) {
 	{
 	ScopedTimer timer("update.reproduce");
 	for (auto* p : toReproducePrey) {
-		reproduce(*p);
+		// The organism may have been killed later this frame (e.g. eaten).
+		if (p->isAlive()) {
+			reproduce(*p);
+		}
 	}
 	for (auto* p : toReproducePredators) {
-		reproduce(*p);
+		if (p->isAlive()) {
+			reproduce(*p);
+		}
 	}
 	}
 	{
@@ -258,6 +297,7 @@ void Ecosystem::update(float deltaTime) {
 	}
 	}
 	plantSpawning(deltaTime);
+	spontaneousSpawning(deltaTime);
 	handleBoundaries();
 	stats.vegetationCount = static_cast<int>(plants.size());
 	calculateAvgs();
@@ -323,6 +363,24 @@ void Ecosystem::handlePredatorPreyInteraction(Predator& predator, Prey& prey) {
 void Ecosystem::reproduce(Prey& organism) {
 	ScopedTimer timer("reproduce");
 	sf::Vector2f position = organism.getPosition();
+	// Rare mutation: the offspring becomes a predator instead of a prey.
+	// The parent pays the predator child-energy cost for the conversion.
+	if (predators.size() < EcosystemConfig::PREDATOR_MAX_COUNT &&
+		std::uniform_real_distribution<float>(0.0f, 1.0f)(gen) < EcosystemConfig::PREY_TO_PREDATOR_CONVERSION) {
+		organism.consumeEnergy(EcosystemConfig::PREDATOR_CHILD_ENERGY);
+		sf::Vector2f spawnOffset(
+			std::uniform_real_distribution<float>(-EcosystemConfig::PREDATOR_SPAWN_RADIUS, EcosystemConfig::PREDATOR_SPAWN_RADIUS)(gen),
+			std::uniform_real_distribution<float>(-EcosystemConfig::PREDATOR_SPAWN_RADIUS, EcosystemConfig::PREDATOR_SPAWN_RADIUS)(gen)
+		);
+		predators.push_back(std::make_unique<Predator>(position + spawnOffset, EcosystemConfig::PREDATOR_CHILD_ENERGY,
+			EcosystemConfig::MAX_AGE, EcosystemConfig::PREDATOR_SPEED, EcosystemConfig::PREDATOR_MAX_ENERGY,
+			EcosystemConfig::PREDATOR_METABOLISM, EcosystemConfig::PREDATOR_REPRO_RATE,
+			EcosystemConfig::PREDATOR_DETECTION_RANGE, EcosystemConfig::PREDATOR_HUNTING_SUCCESS,
+			EcosystemConfig::PREDATOR_REPRO_THRESHOLD, EcosystemConfig::PREDATOR_FEEDING_RATE, gen));
+		stats.predatorCount++;
+		stats.births++;
+		return;
+	}
 	// Offspring start with a fixed energy budget and the parent pays the
 	// same amount, keeping the energy economy balanced.
 	if (prey.size() >= EcosystemConfig::PREY_MAX_COUNT) {
@@ -387,6 +445,38 @@ void Ecosystem::plantSpawning(float deltaTime) {
 	}
 }
 
+void Ecosystem::spontaneousSpawning(float deltaTime) {
+	ScopedTimer timer("spontaneousSpawning");
+	namespace cfg = EcosystemConfig;
+	std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+	std::uniform_real_distribution<float> posX(0.0f, width);
+	std::uniform_real_distribution<float> posY(0.0f, height);
+
+	if (unit(gen) < cfg::SPAWN_PLANT_RATE * deltaTime && plants.size() < cfg::PLANT_MAX_COUNT) {
+		plants.push_back(std::make_unique<Vegetation>(sf::Vector2f(posX(gen), posY(gen)),
+			cfg::PLANT_INIT_ENERGY, cfg::PLANT_MAX_ENERGY, cfg::PLANT_REGEN_RATE,
+			cfg::PLANT_REPRO_RATE, cfg::PLANT_REPRO_THRESHOLD));
+		stats.vegetationCount++;
+	}
+	if (unit(gen) < cfg::SPAWN_PREY_RATE * deltaTime && prey.size() < cfg::PREY_MAX_COUNT) {
+		prey.push_back(std::make_unique<Prey>(sf::Vector2f(posX(gen), posY(gen)),
+			cfg::PREY_INIT_ENERGY, cfg::MAX_AGE, cfg::PREY_SPEED, cfg::PREY_MAX_ENERGY,
+			cfg::PREY_METABOLISM, cfg::PREY_REPRO_RATE, cfg::PREY_REPRO_THRESHOLD,
+			cfg::PREY_FEEDING_RATE, cfg::PREY_DETECTION_RANGE, gen));
+		stats.preyCount++;
+		stats.births++;
+	}
+	if (unit(gen) < cfg::SPAWN_PREDATOR_RATE * deltaTime && predators.size() < cfg::PREDATOR_MAX_COUNT) {
+		predators.push_back(std::make_unique<Predator>(sf::Vector2f(posX(gen), posY(gen)),
+			cfg::PREDATOR_INIT_ENERGY, cfg::MAX_AGE, cfg::PREDATOR_SPEED, cfg::PREDATOR_MAX_ENERGY,
+			cfg::PREDATOR_METABOLISM, cfg::PREDATOR_REPRO_RATE, cfg::PREDATOR_DETECTION_RANGE,
+			cfg::PREDATOR_HUNTING_SUCCESS, cfg::PREDATOR_REPRO_THRESHOLD,
+			cfg::PREDATOR_FEEDING_RATE, gen));
+		stats.predatorCount++;
+		stats.births++;
+	}
+}
+
 EcosystemStats Ecosystem::getStats() const {
 	return stats;
 }
@@ -413,22 +503,23 @@ void Ecosystem::calculateAvgs() {
 	}
 }
 
-std::pair<std::vector<sf::Vector2f>, std::vector<sf::Vector2f>> Ecosystem::getPositions() const {
-    std::vector<sf::Vector2f> predatorPositions;
-    std::vector<sf::Vector2f> preyPositions;
-    for (const auto& p : predators) {
-        predatorPositions.push_back(p->getPosition());
-    }
-    for (const auto& p : prey) {
-        preyPositions.push_back(p->getPosition());
-    }
-    return std::make_pair(predatorPositions, preyPositions);
+void Ecosystem::getPositions(std::vector<sf::Vector2f>& predatorPositions, std::vector<sf::Vector2f>& preyPositions) const {
+	predatorPositions.clear();
+	preyPositions.clear();
+	predatorPositions.reserve(predators.size());
+	preyPositions.reserve(prey.size());
+	for (const auto& p : predators) {
+		predatorPositions.push_back(p->getPosition());
+	}
+	for (const auto& p : prey) {
+		preyPositions.push_back(p->getPosition());
+	}
 }
 
-std::vector<sf::Vector2f> Ecosystem::getPlantPositions() const {
-    std::vector<sf::Vector2f> positions;
-    for (const auto& plant : plants) {
-        positions.push_back(plant->getPosition());
-    }
-    return positions;
+void Ecosystem::getPlantPositions(std::vector<sf::Vector2f>& positions) const {
+	positions.clear();
+	positions.reserve(plants.size());
+	for (const auto& plant : plants) {
+		positions.push_back(plant->getPosition());
+	}
 }

@@ -8,6 +8,19 @@ private:
     sf::RenderWindow& window;
     const Simulation& simulation;
 
+    // Persistent render resources: the font/text and the vertex arrays are
+    // created once and refilled each frame, and the position buffers are
+    // reused so no per-frame heap allocations occur.
+    sf::Font font;
+    sf::Text text;
+    bool fontLoaded = false;
+    std::vector<sf::Vector2f> predatorPositions;
+    std::vector<sf::Vector2f> preyPositions;
+    std::vector<sf::Vector2f> plantPositions;
+    sf::VertexArray predators;
+    sf::VertexArray prey;
+    sf::VertexArray plants;
+
 public:
     Renderer(sf::RenderWindow& window, const Simulation& simulation);
     void render();

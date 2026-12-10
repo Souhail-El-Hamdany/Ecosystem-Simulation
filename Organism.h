@@ -37,10 +37,9 @@ public:
 	virtual ~Organism() = default;
 
 	virtual void move(float deltaTime, sf::Vector2f direction) = 0;
-	virtual 
 	void gainEnergy(float amount);
 	void consumeEnergy(float amount);
-	void ageOneYear();
+	void updateAge(float deltaTime);
 	void metabolize(float deltaTime);
 
 	bool isAlive() const;

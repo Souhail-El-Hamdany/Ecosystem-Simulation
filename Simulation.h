@@ -31,8 +31,8 @@ public:
     void togglePause();
     bool isPaused() const { return !isRunning; }
     EcosystemStats getStats() const;
-    std::pair<std::vector<sf::Vector2f>, std::vector<sf::Vector2f>> getPositions() const;
-    std::vector<sf::Vector2f> getPlantPositions() const;
+    void getPositions(std::vector<sf::Vector2f>& predatorPositions, std::vector<sf::Vector2f>& preyPositions) const;
+    void getPlantPositions(std::vector<sf::Vector2f>& positions) const;
 
     Ecosystem& getEcosystem() { return ecosystem; }
 };

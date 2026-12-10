@@ -38,8 +38,9 @@ private:
 
 	EcosystemStats stats{};
 public:
-	Ecosystem(float height, float width);
+	Ecosystem(float height, float width, unsigned int seed);
 
+	void setSeed(unsigned int seed); // Resets the shared RNG (used on restart)
 	void populate(int preyNum, int predatorNum, int vegetationNum); // Method to populate the ecosystem with organisms and vegetation initially
 	void update(float deltaTime); // Method to update the state of the ecosystem over time
 	void handleBoundaries(); // Method to handle organisms reaching the boundaries of the ecosystem
@@ -55,11 +56,14 @@ public:
 	void reproduce(Prey& prey);
 	void reproduce(Predator& predator);
 	void plantSpawning(float deltaTime);
+	void spontaneousSpawning(float deltaTime);
 
 	EcosystemStats getStats() const;
 	void calculateAvgs();
 	
-	std::pair<std::vector<sf::Vector2f>, std::vector<sf::Vector2f>> getPositions() const;
-	std::vector<sf::Vector2f> getPlantPositions() const;
+	// Fills caller-provided buffers with current positions so the renderer
+	// can reuse its own storage instead of allocating vectors each frame.
+	void getPositions(std::vector<sf::Vector2f>& predatorPositions, std::vector<sf::Vector2f>& preyPositions) const;
+	void getPlantPositions(std::vector<sf::Vector2f>& positions) const;
 };
 

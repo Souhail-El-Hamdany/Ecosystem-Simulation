@@ -28,9 +28,9 @@ void Organism::consumeEnergy(float amount) {
 	}
 }
 
-void Organism::ageOneYear() {
+void Organism::updateAge(float deltaTime) {
 	if (alive) {
-		age++;
+		age += deltaTime;
 		if (age >= maxAge) {
 			alive = false;
 		}

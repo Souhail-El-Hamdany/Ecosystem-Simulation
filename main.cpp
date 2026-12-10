@@ -4,7 +4,7 @@
 #include "Renderer.h"
 
 int main() {
-    sf::RenderWindow window(sf::VideoMode({ 400, 400 }), "Ecosystem Simulation");
+    sf::RenderWindow window(sf::VideoMode({ 800, 800 }), "Ecosystem Simulation");
     Simulation sim(1.0f, sf::Clock());
     Renderer renderer(window, sim);
     

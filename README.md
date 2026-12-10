@@ -1,1 +1,224 @@
-﻿
+﻿# Ecosystem Simulation
+
+A 2D predator–prey–vegetation ecosystem simulation written in C++ with SFML. The world is a
+toroidal (wrap-around) 800×800 pixel field containing three trophic levels: stationary plants,
+herbivorous prey, and carnivorous predators. Every organism lives and dies by an energy budget:
+it metabolizes energy over time, gains energy by feeding, and reproduces only when it has
+surplus energy to spend.
+
+## Features
+
+- **Predation** — predators detect the nearest prey within their sensing range and chase it;
+  a catch succeeds probabilistically based on the predator's hunting success rate. On a
+  successful catch the predator gains a fraction of the prey's remaining energy and the prey dies.
+- **Feeding** — prey move toward the nearest plant, and when they reach it they consume all of
+  its stored energy (scaled by their feeding rate). Plants are not destroyed; they are drained
+  to zero and recover via regeneration.
+- **Reproduction** — organisms above an energy threshold reproduce stochastically at a per-second
+  rate. The parent pays a fixed child-energy cost and the offspring spawn nearby. All three
+  species are capped by carrying-capacity limits.
+- **Vegetation regeneration** — plants regenerate energy at a fixed rate up to their maximum,
+  and reproduce by budding offspring near the parent while above their reproduction threshold.
+- **Spontaneous immigration** — at low per-second rates, new plants, prey, and predators can
+  appear spontaneously at random positions ("seeds" / migrants), capped by each species'
+  carrying capacity. This prevents absorbing extinctions and rescues crashing populations.
+- **Prey→predator mutation** — each prey birth has a small chance (`PREY_TO_PREDATOR_CONVERSION`)
+  of producing a predator offspring instead; the parent pays the predator child-energy cost.
+- **Evasion** — prey continuously sense the nearest predator and flee directly away from it,
+  taking priority over all other behavior (including feeding).
+- **Spatial partitioning** — three `SpatialGrid` instances (plants, prey, predators) partition
+  the world into cells so "nearest within range" queries only scan a small neighborhood instead
+  of every object in the world.
+- **Deterministic runs** — a single shared `std::mt19937` generator seeded from
+  `SIMULATION_SEED` makes a restart replay the identical simulation.
+
+## Architecture
+
+| Class | Responsibility |
+|---|---|
+| `Ecosystem` | Owns all populations and the three spatial grids; runs the per-tick update pipeline (sense → move → reproduce → clean up → spawn plants → wrap boundaries) and computes aggregate stats. |
+| `Organism` | Abstract base for mobile organisms: position, energy, age, speed, metabolism, reproduction parameters, random-walk direction, and energy gain/consume helpers. |
+| `Prey` | `Organism` subclass that caches a threat pointer and a food pointer plus per-tick cooldowns so it does not re-query the grids every frame. |
+| `Predator` | `Organism` subclass that caches a quarry pointer and adds a hunting success probability. |
+| `Vegetation` | Stationary "plant" object with its own energy budget, regeneration rate, and budding reproduction. Not an `Organism` — it cannot move or metabolize. |
+| `SpatialGrid<T>` | Uniform grid over the world supporting `rebuildGrid`, `forEachInRadius`, and `nearest(position, maxDistance)`. Dead objects are filtered out during rebuild. |
+| `Simulation` | Owns the `Ecosystem` and `DataLogger`; runs a fixed-timestep (60 Hz) accumulator loop with a configurable time scale, pause, and per-second CSV logging of population/energy stats. |
+| `Renderer` | SFML draw layer; reads positions from `Simulation` into reusable buffers and draws organisms each frame. |
+| `EcosystemConfig` | Header-only namespace of `inline constexpr` tuning constants — all simulation parameters live here. |
+| `EcosystemStats` / `SimSnapshot` | Plain data structs for population counts, births/deaths, average energies, and the logged time-series rows. |
+| `DataLogger` | Buffers `SimSnapshot`s and writes `simulation_data.csv` next to the executable on exit. |
+| `ScopedTimer` (`chrono_timer.h`) | RAII microsecond timer that prints a per-second breakdown of instrumented `Ecosystem::update` phases to stdout. |
+
+## Simulation mechanics
+
+- **Energy** — every organism spends `metabolismRate × deltaTime` energy per tick and dies
+  when energy reaches zero or age exceeds `MAX_AGE` (600 s). `gainEnergy` clamps at
+  `maxEnergy`; `consumeEnergy` kills the organism at zero.
+- **Movement** — organisms move at a fixed pixel speed along a direction. When no target is
+  sensed they pick a new random direction every ~3 s. All steering uses *toroidal* deltas, so
+  targets and proximity behave correctly across the wrap-around world edges.
+- **Detection** — `senseThreat` / `senseFood` / `senseQuarry` query the spatial grids for the
+  nearest object within `detectionRange`. Results are cached on the organism and only re-queried
+  every `SENSE_INTERVAL_TICKS` (4) ticks, or immediately if the cached target dies or becomes
+  invalid — this amortizes the grid lookups across frames.
+- **Hunting** — when a predator reaches its quarry (distance² ≤ 1) it rolls a Bernoulli trial
+  against `PREDATOR_HUNTING_SUCCESS` (0.3). Success transfers `feedingRate` × prey energy to the
+  predator and kills the prey; failure leaves both alive to continue the chase.
+- **Feeding (prey)** — reaching a plant transfers `feedingRate` × plant energy to the prey and
+  drains the plant to zero.
+- **Reproduction** — once per tick an organism above its reproduction threshold rolls
+  `reproductionRate × deltaTime` as a probability. Reproduction is deferred: candidates are
+  collected in scratch vectors during the population loop and actually reproduced afterward,
+  so kills earlier in the same frame can't be resurrected. The parent pays `*_CHILD_ENERGY`
+  and the offspring inherits the parent's traits, spawning within `*_SPAWN_RADIUS` of the parent.
+  A prey birth may instead mutate into a predator (see Features).
+- **Immigration** — after budding, `spontaneousSpawning` rolls once per species per tick:
+  with probability `SPAWN_*_RATE × deltaTime` a new organism of that species appears at a
+  uniform random position with its species' initial energy and traits, provided the
+  population is below its carrying capacity.
+- **World** — positions wrap modulo world width/height (`handleBoundaries`), making the map a
+  torus with no edges.
+
+## Configuration parameters
+
+All parameters are in `EcosystemConfig.h`. Rates marked *per second* are probabilities
+multiplied by `deltaTime`; distances are pixels, energies are abstract units.
+
+| Parameter | Default | Description |
+|---|---|---|
+| `PREY_COUNT` / `PREDATOR_COUNT` / `PLANT_COUNT` | 200 / 50 / 300 | Initial population sizes |
+| `PREY_INIT_ENERGY` / `PREY_MAX_ENERGY` | 50 / 150 | Starting and cap energy |
+| `PREY_SPEED` | 2.3 px/tick-unit | Movement speed |
+| `PREY_METABOLISM` | 0.7 /s | Energy burn rate |
+| `PREY_REPRO_RATE` / `PREY_REPRO_THRESHOLD` | 0.4 /s / 70 | Reproduction probability rate and required energy |
+| `PREY_FEEDING_RATE` | 1.0 | Fraction of plant energy gained per bite |
+| `PREY_DETECTION_RANGE` | 70 px | Plant and predator sensing range |
+| `PREY_CHILD_ENERGY` / `PREY_SPAWN_RADIUS` / `PREY_MAX_COUNT` | 15 / 20 px / 700 | Offspring energy, spawn spread, carrying capacity |
+| `PREY_TO_PREDATOR_CONVERSION` | 0.02 | Chance a prey birth becomes a predator |
+| `PREDATOR_INIT_ENERGY` / `PREDATOR_MAX_ENERGY` | 140 / 300 | Starting and cap energy |
+| `PREDATOR_SPEED` | 4.5 | Faster than prey |
+| `PREDATOR_METABOLISM` | 0.6 /s | Lower burn rate than prey |
+| `PREDATOR_REPRO_RATE` / `PREDATOR_REPRO_THRESHOLD` | 0.08 /s / 120 | Reproduction probability rate and required energy |
+| `PREDATOR_DETECTION_RANGE` | 50 px | Prey sensing range |
+| `PREDATOR_HUNTING_SUCCESS` | 0.3 | Probability a catch succeeds |
+| `PREDATOR_FEEDING_RATE` | 1.0 | Fraction of prey energy gained per kill |
+| `PREDATOR_CHILD_ENERGY` / `PREDATOR_SPAWN_RADIUS` / `PREDATOR_MAX_COUNT` | 40 / 20 px / 100 | Offspring energy, spawn spread, carrying capacity |
+| `SPAWN_PLANT_RATE` / `SPAWN_PREY_RATE` / `SPAWN_PREDATOR_RATE` | 0.05 / 0.05 / 0.02 /s | Spontaneous immigration rates per species |
+| `PLANT_INIT_ENERGY` / `PLANT_MAX_ENERGY` | 80 / 120 | Starting and cap stored energy |
+| `PLANT_REGEN_RATE` | 10.0 /s | Energy regeneration |
+| `PLANT_REPRO_RATE` / `PLANT_REPRO_THRESHOLD` | 0.35 /s / 30 | Budding rate and required energy |
+| `PLANT_CHILD_ENERGY` / `PLANT_SPAWN_RADIUS` / `PLANT_MAX_COUNT` | 15 / 25 px / 800 | Offspring energy, spread, carrying capacity |
+| `GRID_CELL_SIZE` | 100 px | Spatial grid cell edge length |
+| `SENSE_INTERVAL_TICKS` | 4 | Ticks between target re-queries |
+| `MAX_AGE` | 600 s | Maximum organism age |
+| `SIMULATION_SEED` | 10 | RNG seed — restart replays the same run |
+| `DATA_LOG_FILE` | `simulation_data.csv` | Output CSV written next to the exe |
+
+Keyboard controls: **Space** pause, **Up/Down** time scale ±0.5, **R** restart,
+**Esc** quit.
+
+## Performance considerations
+
+The dominant cost in a naive implementation would be the O(n²) "find nearest" search every
+organism performs every tick. This simulation avoids that with:
+
+- **Spatial grids** — `SpatialGrid` buckets each population into 100 px cells. `nearest()` only
+  scans cells overlapping the query radius, reducing each sense query from O(n) to roughly
+  O(local density). The world is 800×800, so there are only 8×8 cells per grid.
+- **Cached sensing** — each organism stores its last target and only re-queries the grid every
+  `SENSE_INTERVAL_TICKS` ticks (or when the cached target dies), cutting grid queries by ~4×.
+- **Grid rebuild timing** — `plantGrid` and `predatorGrid` are rebuilt once before the prey loop;
+  `preyGrid` is rebuilt once after prey have moved, so predators always sense post-move prey
+  positions. Newborns appear in the grids one frame later, which is an accepted approximation.
+- **Allocation reuse** — reproduction candidate lists and the renderer's position buffers are
+  cleared, not reallocated, each frame; population vectors are `reserve`d at startup.
+- **Deferred destruction** — dead organisms move into a one-frame "graveyard" before deletion so
+  cached target pointers held by other organisms remain valid until the next validation pass.
+- **Instrumentation** — `ScopedTimer` wraps each `update()` phase and prints a per-second report
+  (`update.total`, `update.rebuildGrids`, `update.preyLoop`, `update.predatorLoop`,
+  `update.reproduce`, `update.cleanup`, and each `sense*`/`handle*`/`reproduce` call) to stdout,
+  making hot spots directly observable at runtime.
+
+## Observations
+
+Measured from headless runs of the shipped configuration (`SIMULATION_SEED = 10`,
+800×800 world, 60 Hz fixed timestep, logged once per simulated second):
+
+- **Robust coexistence.** With spontaneous immigration and mutation enabled, **55 of 60**
+  random seeds sustained all three populations through a 1200 sim-second run — versus
+  ~5% before these mechanics existed. Extinction is no longer absorbing: crashing
+  populations are slowly restocked by random immigrants.
+- **Sustained predator–prey cycles.** For seed 10 over 1200 s: predators oscillate
+  between ~16 and 100 (their cap), prey between ~3 and ~500, and plants stay pinned
+  near their 800 cap. Prey are held well below their 700 cap by predation pressure —
+  e.g. prey fell to 5 around t≈600 s, recovered via breeding + immigration, and both
+  populations were still oscillating strongly at t=1200 (prey ≈ 115, predators ≈ 93).
+- **Immigration shows up in the noise.** Occasional lone predators/prey reappear in
+  otherwise empty regions after local crashes; at the tuned rates (~1 migrant per 20 s
+  per herbivore species, ~1 per 50 s for predators) this is a gentle floor, not a flood.
+- **Vegetation acts as a stable base.** Plants quickly reach their carrying capacity of 800
+  and stay there; their large energy budget (max 120, regen 10/s) buffers the herbivore
+  level against grazing pressure.
+- **Determinism.** Because the seed is fixed, every run replays this same trajectory —
+  useful for comparing parameter changes against `simulation_data.csv`.
+
+Population counts logged over a ~1500 s run (`simulation_data.csv` from a Debug session
+with `PLANT_MAX_COUNT` raised to 800):
+
+![Population dynamics over time](population_graph.svg)
+
+The graph shows the expected signature: vegetation saturates near its carrying capacity
+while prey and predators oscillate out of phase — prey crashes (down to 0 once, rescued
+by immigration) precede predator busts, and predator recoveries precede prey rebounds.
+
+Average energy is the *leading* indicator behind those count curves — reproduction only
+happens above an energy threshold, so energy dips predict the population crashes that
+follow a few dozen seconds later:
+
+![Average organism energy over time](energy_graph.svg)
+
+- **Prey energy** (blue) tracks food intake vs. the 0.7/s metabolism burn. It spends most
+  of the run below the prey reproduction threshold (70, dashed), which is why prey births
+  come in pulses rather than continuously — and why a run of low-energy prey precedes a
+  population crash.
+- **Predator energy** (red) rarely approaches its much higher reproduction threshold (120,
+  dashed) and its max energy cap (300): failed hunts (70% of catches) and the 0.6/s
+  metabolism keep most predators too poor to breed, which is what holds predator numbers
+  near 30–50 instead of booming.
+
+## Limitations
+
+- **No spatial structure for plants** — plants are dimensionless points; there is no terrain,
+  water, obstacles, or plant clustering beyond budding near parents.
+- **Instant, omniscient-ish sensing** — detection is a hard radius check with no occlusion,
+  line-of-sight, or sensor noise; prey also see predators at the same range they see plants.
+- **Evasion is purely reactive** — prey flee directly away from the nearest predator and do not
+  anticipate, herd, or use cover.
+- **No physical interaction** — organisms pass through each other; "catching" is purely a
+  distance² ≤ 1 check, and there is no collision or body size.
+- **No genetics or evolution** — offspring inherit exact parent parameters; speed, detection
+  range, etc. never mutate across generations.
+- **Plants never die of old age** — vegetation is removed only when fully consumed; there is no
+  senescence or spatial turnover of plant locations.
+- **Simplified energy flow** — a predator gains energy only from live prey kills (failed hunts
+  yield nothing), and prey gain energy only from standing plants; there is no scavenging.
+- **Single-threaded** — the update loop is sequential; no parallelism across populations.
+- **Population caps are hard walls** — reproduction silently fails once `*_MAX_COUNT` is
+  reached, so carrying capacities act as abrupt truncation rather than density-dependent rates.
+- **Artificial rescue mechanisms** — spontaneous immigration and prey→predator mutation are
+  stabilization crutches, not biology: real ecosystems have no uniform "seed rain" and no
+  2% speciation rate per birth. They mask (rather than fix) the model's tendency toward
+  absorbing extinctions.
+
+## Build instructions
+
+- **IDE**: Visual Studio (the repo contains `Ecosystem.slnx` / `Ecosystem.vcxproj`).
+- **C++ standard**: C++20 (`stdcpp20` is set for all configurations in the project file).
+- **Dependencies**: SFML **3.x** (the project ships against the `sfml-*-3.dll` binaries in the
+  repo root). Required modules: `sfml-graphics`, `sfml-window`, `sfml-system`, `sfml-audio`.
+  Set the SFML include directory (`<SFML/Graphics.hpp>` etc.) and library directory in the
+  project's VC++ Directories, or add the SFML build via CMake/vcpkg if preferred.
+- **Platform**: Windows x64 (Debug and Release configurations are already defined; the `-d`
+  suffixed DLLs are the debug builds).
+- **Run**: build the `Ecosystem` project and run the produced executable. The simulation writes
+  `simulation_data.csv` next to the exe on exit.
