@@ -6,7 +6,7 @@ Organism::Organism(sf::Vector2f position, float energy, float maxAge, float spee
 	: position(position), energy(energy), age(0.0f), maxAge(maxAge), speed(speed), maxEnergy(maxEnergy),
 	 metabolismRate(metabolismRate), reproductionRate(reproductionRate), reproductionThreshold(reproductionThreshold),
 	 reproductionCost(reproductionCost), feedingRate(feedingRate), detectionRange(detectionRange), movingToFood(false), alive(true),
-	 direction({0.0f, 0.0f}), directionChangeInterval(2.0f), gen(gen) {
+	 direction({0.0f, 0.0f}), directionChangeInterval(3.0f), gen(gen) {
 }
 
 void Organism::gainEnergy(float amount) {

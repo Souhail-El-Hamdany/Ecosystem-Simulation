@@ -366,6 +366,7 @@ void Ecosystem::reproduce(Prey& organism) {
 	// Rare mutation: the offspring becomes a predator instead of a prey.
 	// The parent pays the predator child-energy cost for the conversion.
 	if (predators.size() < EcosystemConfig::PREDATOR_MAX_COUNT &&
+		organism.getEnergy() > EcosystemConfig::PREDATOR_CHILD_ENERGY &&
 		std::uniform_real_distribution<float>(0.0f, 1.0f)(gen) < EcosystemConfig::PREY_TO_PREDATOR_CONVERSION) {
 		organism.consumeEnergy(EcosystemConfig::PREDATOR_CHILD_ENERGY);
 		sf::Vector2f spawnOffset(
@@ -382,8 +383,11 @@ void Ecosystem::reproduce(Prey& organism) {
 		return;
 	}
 	// Offspring start with a fixed energy budget and the parent pays the
-	// same amount, keeping the energy economy balanced.
-	if (prey.size() >= EcosystemConfig::PREY_MAX_COUNT) {
+	// same amount, keeping the energy economy balanced. The parent must
+	// afford the cost: otherwise consumeEnergy would kill it while the
+	// child still spawned, creating energy from nothing.
+	if (prey.size() >= EcosystemConfig::PREY_MAX_COUNT ||
+		organism.getEnergy() <= EcosystemConfig::PREY_CHILD_ENERGY) {
 		return;
 	}
 	organism.consumeEnergy(EcosystemConfig::PREY_CHILD_ENERGY);
@@ -403,8 +407,10 @@ void Ecosystem::reproduce(Predator& organism) {
 	ScopedTimer timer("reproduce");
 	sf::Vector2f position = organism.getPosition();
 	// Offspring start with a fixed energy budget and the parent pays the
-	// same amount, keeping the energy economy balanced.
-	if (predators.size() >= EcosystemConfig::PREDATOR_MAX_COUNT) {
+	// same amount, keeping the energy economy balanced. See reproduce(Prey&)
+	// for why the affordability check matters.
+	if (predators.size() >= EcosystemConfig::PREDATOR_MAX_COUNT ||
+		organism.getEnergy() <= EcosystemConfig::PREDATOR_CHILD_ENERGY) {
 		return;
 	}
 	organism.consumeEnergy(EcosystemConfig::PREDATOR_CHILD_ENERGY);
