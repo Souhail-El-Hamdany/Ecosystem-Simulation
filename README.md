@@ -48,6 +48,7 @@ surplus energy to spend.
 | `EcosystemStats` / `SimSnapshot` | Plain data structs for population counts, births/deaths, average energies, and the logged time-series rows. |
 | `DataLogger` | Buffers `SimSnapshot`s and writes `simulation_data.csv` next to the executable on exit. |
 | `ScopedTimer` (`chrono_timer.h`) | RAII microsecond timer that prints a per-second breakdown of instrumented `Ecosystem::update` phases to stdout. |
+| `SelfTest` | `--selftest` checks: `SpatialGrid::nearest` vs brute-force toroidal scan, two-run determinism, and population/energy sanity bounds. |
 
 ## Simulation mechanics
 
@@ -71,7 +72,9 @@ surplus energy to spend.
   collected in scratch vectors during the population loop and actually reproduced afterward,
   so kills earlier in the same frame can't be resurrected. The parent pays `*_CHILD_ENERGY`
   and the offspring inherits the parent's traits, spawning within `*_SPAWN_RADIUS` of the parent.
-  A prey birth may instead mutate into a predator (see Features).
+  A parent that cannot afford the child-energy cost does not reproduce (prevents
+  posthumous births that would create energy). A prey birth may instead mutate into a
+  predator (see Features).
 - **Immigration** — after budding, `spontaneousSpawning` rolls once per species per tick:
   with probability `SPAWN_*_RATE × deltaTime` a new organism of that species appears at a
   uniform random position with its species' initial energy and traits, provided the
@@ -117,6 +120,30 @@ multiplied by `deltaTime`; distances are pixels, energies are abstract units.
 Keyboard controls: **Space** pause, **Up/Down** time scale ±0.5, **R** restart,
 **Esc** quit.
 
+## Headless & CLI mode
+
+The same executable runs without a window for scripted experiments and
+verification:
+
+```
+Ecosystem.exe --headless --ticks 36000 --seed 10 --csv out.csv
+Ecosystem.exe --selftest
+Ecosystem.exe --headless --bench --ticks 60000 --seed 10
+```
+
+| Flag | Effect |
+|---|---|
+| `--headless` | Run `--ticks` fixed steps (60 Hz) with no SFML window, then exit. |
+| `--selftest` | Run built-in correctness checks (spatial-grid vs brute force, run-to-run determinism, stat sanity) and exit. |
+| `--bench` | With `--headless`, also report wall-clock time per tick. The `ScopedTimer` phase breakdown still prints to stdout about once per wall-clock second. |
+| `--ticks N` | Fixed steps to run (default 36000 ≈ 600 sim-seconds). |
+| `--seed S` | RNG seed (default `SIMULATION_SEED`). Same seed + same flags ⇒ bit-identical CSV. |
+| `--csv PATH` | Output CSV path (default: `simulation_data.csv` next to the exe). |
+
+`Simulation::stepFixed()` performs exactly one 60 Hz simulation step; the GUI
+path (`update()`) is a real-time accumulator that calls it, so headless runs
+exercise identical logic.
+
 ## Performance considerations
 
 The dominant cost in a naive implementation would be the O(n²) "find nearest" search every
@@ -138,6 +165,14 @@ organism performs every tick. This simulation avoids that with:
   (`update.total`, `update.rebuildGrids`, `update.preyLoop`, `update.predatorLoop`,
   `update.reproduce`, `update.cleanup`, and each `sense*`/`handle*`/`reproduce` call) to stdout,
   making hot spots directly observable at runtime.
+
+Measured headless throughput (Release|x64, seed 10, 800×800 world, 60 Hz fixed step,
+`--headless --bench`):
+
+- **6000 ticks / 100 sim-s**: 0.81 s wall ⇒ ~0.135 ms/tick (~7400 ticks/s, ~123× real time).
+- **60000 ticks / 1000 sim-s**: 3.10 s wall ⇒ ~0.052 ms/tick; `update.total` ≈ 37–58 µs/call
+  depending on population size (prey loop dominates at ~19–35 µs, sensing ~0.05–0.09 µs/call).
+- Debug|x64 is roughly 15–30× slower (~0.9–1.8 ms/tick) — use Release for long runs.
 
 ## Observations
 
@@ -202,6 +237,9 @@ follow a few dozen seconds later:
   senescence or spatial turnover of plant locations.
 - **Simplified energy flow** — a predator gains energy only from live prey kills (failed hunts
   yield nothing), and prey gain energy only from standing plants; there is no scavenging.
+  Energy is also not strictly conserved: `gainEnergy` clamps at `maxEnergy` (excess is
+  destroyed), and a killed prey's unharvested energy vanishes rather than transferring to
+  the predator.
 - **Single-threaded** — the update loop is sequential; no parallelism across populations.
 - **Population caps are hard walls** — reproduction silently fails once `*_MAX_COUNT` is
   reached, so carrying capacities act as abrupt truncation rather than density-dependent rates.

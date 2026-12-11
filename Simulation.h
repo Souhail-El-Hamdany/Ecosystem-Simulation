@@ -4,6 +4,7 @@
 #include "SimSnapshot.h"
 #include "DataLogger.h"
 #include <SFML/System/Time.hpp>
+#include <string>
 
 class Simulation {
 private:
@@ -25,7 +26,12 @@ public:
     Simulation(float timeScale, sf::Clock clock);
 
     void startSim();
+    void startSim(unsigned int seed, const std::string& csvPath);
     void update();
+    // Advances the simulation by exactly one fixed timestep. Used by update()
+    // and by headless runs that bypass the real-time accumulator.
+    void stepFixed();
+    float getSimTime() const { return simTime; }
     void setTimeScale(float scale);
     float getTimeScale() const { return timeScale; }
     void togglePause();

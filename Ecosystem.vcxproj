@@ -34,6 +34,7 @@
     <ClInclude Include="Predator.h" />
     <ClInclude Include="Prey.h" />
     <ClInclude Include="Renderer.h" />
+    <ClInclude Include="SelfTest.h" />
     <ClInclude Include="Simulation.h" />
     <ClInclude Include="SimSnapshot.h" />
     <ClInclude Include="spatialGrid.h" />
@@ -48,6 +49,7 @@
     <ClCompile Include="Predator.cpp" />
     <ClCompile Include="Prey.cpp" />
     <ClCompile Include="Renderer.cpp" />
+    <ClCompile Include="SelfTest.cpp" />
     <ClCompile Include="Simulation.cpp" />
     <ClCompile Include="spatialGrid.cpp" />
     <ClCompile Include="Vegetation.cpp" />

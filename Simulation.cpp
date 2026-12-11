@@ -24,6 +24,24 @@ Simulation::Simulation(float timeScale, sf::Clock clock)
     : ecosystem(800.0, 800.0, EcosystemConfig::SIMULATION_SEED), timeScale(timeScale), clock(clock), logger() {
 }
 
+void Simulation::stepFixed() {
+    simTime += fixedTimestep;
+    // Update ecosystem first so the snapshot below reflects the
+    // state at simTime, not the previous tick's.
+    ecosystem.update(fixedTimestep);
+    if (simTime - lastLogTime >= 1.0f) {
+        lastLogTime = simTime;
+        EcosystemStats stats = ecosystem.getStats();
+        int preyCount = stats.preyCount;
+        int predatorCount = stats.predatorCount;
+        int plantCount = stats.vegetationCount;
+        float avgPreyEnergy = stats.avgPreyEnergy;
+        float avgPredatorEnergy = stats.avgPredatorEnergy;
+        SimSnapshot snapshot{simTime, preyCount, predatorCount, plantCount, avgPreyEnergy, avgPredatorEnergy};
+        logger.logSnapshot(snapshot);
+    }
+}
+
 void Simulation::update() {
     // Update simulation logic
     float frameTime = clock.restart().asSeconds();
@@ -36,22 +54,7 @@ void Simulation::update() {
     while (accumulator >= fixedTimestep) {
         accumulator -= fixedTimestep;
         if (isRunning) {
-            // Fixed timestep update
-            simTime += fixedTimestep;
-            // Update ecosystem first so the snapshot below reflects the
-            // state at simTime, not the previous tick's.
-            ecosystem.update(fixedTimestep);
-            if (simTime - lastLogTime >= 1.0f) {
-                lastLogTime = simTime;
-                EcosystemStats stats = ecosystem.getStats();
-                int preyCount = stats.preyCount;
-                int predatorCount = stats.predatorCount;
-                int plantCount = stats.vegetationCount;
-                float avgPreyEnergy = stats.avgPreyEnergy;
-                float avgPredatorEnergy = stats.avgPredatorEnergy;
-                SimSnapshot snapshot{simTime, preyCount, predatorCount, plantCount, avgPreyEnergy, avgPredatorEnergy};
-                logger.logSnapshot(snapshot);
-            }
+            stepFixed();
         }
     }
 }
@@ -65,12 +68,16 @@ void Simulation::togglePause() {
 }
 
 void Simulation::startSim() {
+    startSim(EcosystemConfig::SIMULATION_SEED, "");
+}
+
+void Simulation::startSim(unsigned int seed, const std::string& csvPath) {
     simTime = 0.0f;
     lastLogTime = 0.0f;
     accumulator = 0.0f;
     logger = DataLogger{};
-    logger.open(logFilePath());
-    ecosystem.setSeed(EcosystemConfig::SIMULATION_SEED);
+    logger.open(csvPath.empty() ? logFilePath() : csvPath);
+    ecosystem.setSeed(seed);
     ecosystem.populate(EcosystemConfig::PREY_COUNT, EcosystemConfig::PREDATOR_COUNT, EcosystemConfig::PLANT_COUNT);
 }
 
