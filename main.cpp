@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <random>
 #include <string>
 #include "Simulation.h"
 #include "Renderer.h"
@@ -16,6 +17,7 @@ struct CliArgs {
 	bool bench = false;
 	int ticks = 36000; // 600 sim-seconds at 60 Hz
 	unsigned int seed = EcosystemConfig::SIMULATION_SEED;
+	bool randomSeed = false;
 	std::string csvPath;
 };
 
@@ -26,7 +28,8 @@ void printUsage(const char* argv0) {
 		<< "  --selftest     run built-in correctness checks and exit\n"
 		<< "  --bench        with --headless, report wall-clock timing per tick\n"
 		<< "  --ticks N      number of fixed steps for --headless (default 36000)\n"
-		<< "  --seed S       RNG seed (default " << EcosystemConfig::SIMULATION_SEED << ")\n"
+		<< "  --seed S       RNG seed, or 'random' for a random seed (default "
+		<< EcosystemConfig::SIMULATION_SEED << ")\n"
 		<< "  --csv PATH     output CSV path (default: next to the exe)\n";
 }
 
@@ -53,7 +56,12 @@ bool parseArgs(int argc, char* argv[], CliArgs& args) {
 		else if (arg == "--seed") {
 			const char* v = nextValue();
 			if (!v) return false;
-			args.seed = static_cast<unsigned int>(std::strtoul(v, nullptr, 10));
+			if (std::string(v) == "random") {
+				args.randomSeed = true;
+			}
+			else {
+				args.seed = static_cast<unsigned int>(std::strtoul(v, nullptr, 10));
+			}
 		}
 		else if (arg == "--csv") {
 			const char* v = nextValue();
@@ -68,8 +76,14 @@ bool parseArgs(int argc, char* argv[], CliArgs& args) {
 }
 
 int runHeadless(const CliArgs& args) {
+	const unsigned int seed = args.randomSeed
+		? std::random_device{}()
+		: args.seed;
+	if (args.randomSeed) {
+		std::cout << "Random seed: " << seed << "\n";
+	}
 	Simulation sim(1.0f, sf::Clock());
-	sim.startSim(args.seed, args.csvPath);
+	sim.startSim(seed, args.csvPath);
 
 	const auto wallStart = std::chrono::steady_clock::now();
 	for (int i = 0; i < args.ticks; ++i) {

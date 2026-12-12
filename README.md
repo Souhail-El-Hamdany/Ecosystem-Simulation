@@ -145,7 +145,7 @@ Ecosystem.exe --headless --bench --ticks 60000 --seed 10
 | `--selftest` | Run built-in correctness checks (spatial-grid vs brute force, run-to-run determinism, stat sanity) and exit. |
 | `--bench` | With `--headless`, also report wall-clock time per tick. The `ScopedTimer` phase breakdown still prints to stdout about once per wall-clock second. |
 | `--ticks N` | Fixed steps to run (default 36000 ≈ 600 sim-seconds). |
-| `--seed S` | RNG seed (default `SIMULATION_SEED`). Same seed + same flags ⇒ bit-identical CSV. |
+| `--seed S` | RNG seed, or `random` for a seed drawn from `std::random_device` (default `SIMULATION_SEED`). Same seed + same flags ⇒ bit-identical CSV. |
 | `--csv PATH` | Output CSV path (default: `simulation_data.csv` next to the exe). One row per simulated second: population counts, average energies, per-trait genome means, and per-trait genome standard deviations (`*_sd` columns). |
 
 `Simulation::stepFixed()` performs exactly one 60 Hz simulation step; the GUI
