@@ -125,8 +125,9 @@ multiplied by `deltaTime`; distances are pixels, energies are abstract units.
 | `GENOME_SPAWN_JITTER` | 0.5 | Color jitter for initial/migrant genomes |
 | `GENOME_MIN/MAX_*` | see `EcosystemConfig.h` | Clamp bounds for speed, maxEnergy, metabolism, detectionRange, feedingRate, size, huntingSuccessRate, reproductionRate |
 
-Keyboard controls: **Space** pause, **Up/Down** time scale ±0.5, **R** restart,
-**Esc** quit.
+Keyboard controls: **Space** pause, **Up/Down** time scale ±0.5, **R** restart with the
+same seed, **N** restart with a new random seed, **Esc** quit. `--seed`/`--seed random`
+and `--csv` also apply to the interactive window.
 
 ## Headless & CLI mode
 

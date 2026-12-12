@@ -75,13 +75,7 @@ bool parseArgs(int argc, char* argv[], CliArgs& args) {
 	return args.ticks > 0;
 }
 
-int runHeadless(const CliArgs& args) {
-	const unsigned int seed = args.randomSeed
-		? std::random_device{}()
-		: args.seed;
-	if (args.randomSeed) {
-		std::cout << "Random seed: " << seed << "\n";
-	}
+int runHeadless(const CliArgs& args, unsigned int seed) {
 	Simulation sim(1.0f, sf::Clock());
 	sim.startSim(seed, args.csvPath);
 
@@ -120,15 +114,20 @@ int main(int argc, char* argv[]) {
 	if (args.selftest) {
 		return SelfTest::runAll();
 	}
+
+	unsigned int seed = args.randomSeed ? std::random_device{}() : args.seed;
+	if (args.randomSeed) {
+		std::cout << "Random seed: " << seed << "\n";
+	}
 	if (args.headless || args.bench) {
-		return runHeadless(args);
+		return runHeadless(args, seed);
 	}
 
 	sf::RenderWindow window(sf::VideoMode({ 800, 800 }), "Ecosystem Simulation");
 	Simulation sim(1.0f, sf::Clock());
 	Renderer renderer(window, sim);
 
-	sim.startSim();
+	sim.startSim(seed, args.csvPath);
 	while (window.isOpen()) {
 		while (const std::optional event = window.pollEvent()) {
 			if (event->is<sf::Event::Closed>()) {
@@ -149,7 +148,12 @@ int main(int argc, char* argv[]) {
 					window.close(); // Close the window
 				}
 				if (keyEvent->code == sf::Keyboard::Key::R) {
-					sim.startSim(); // Restart the simulation
+					sim.startSim(seed, args.csvPath); // Restart with the same seed
+				}
+				if (keyEvent->code == sf::Keyboard::Key::N) {
+					seed = std::random_device{}();
+					std::cout << "Random seed: " << seed << "\n";
+					sim.startSim(seed, args.csvPath); // Restart with a new random seed
 				}
 			}
 		}
