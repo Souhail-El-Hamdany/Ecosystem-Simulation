@@ -37,7 +37,10 @@ void Simulation::stepFixed() {
         int plantCount = stats.vegetationCount;
         float avgPreyEnergy = stats.avgPreyEnergy;
         float avgPredatorEnergy = stats.avgPredatorEnergy;
-        SimSnapshot snapshot{simTime, preyCount, predatorCount, plantCount, avgPreyEnergy, avgPredatorEnergy};
+        Genome avgPreyGenome = stats.avgPreyGenome;
+        Genome avgPredatorGenome = stats.avgPredatorGenome;
+        SimSnapshot snapshot{simTime, preyCount, predatorCount, plantCount, avgPreyEnergy, avgPredatorEnergy, avgPreyGenome, avgPredatorGenome,
+            stats.stddevPrey, stats.stddevPredator};
         logger.logSnapshot(snapshot);
     }
 }
@@ -91,6 +94,14 @@ void Simulation::getPositions(std::vector<sf::Vector2f>& predatorPositions, std:
 
 void Simulation::getPlantPositions(std::vector<sf::Vector2f>& positions) const {
     ecosystem.getPlantPositions(positions);
+}
+
+void Simulation::getColors(std::vector<sf::Color>& predatorColors, std::vector<sf::Color>& preyColors) const {
+    ecosystem.getColors(predatorColors, preyColors);
+}
+
+void Simulation::getSize(std::vector<float>& predatorSizes, std::vector<float>& preySizes) const {
+    ecosystem.getSize(predatorSizes, preySizes);
 }
 
 void Simulation::save() {

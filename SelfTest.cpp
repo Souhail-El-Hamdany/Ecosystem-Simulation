@@ -1,5 +1,6 @@
 #include "SelfTest.h"
 
+#include "Genome.h"
 #include "spatialGrid.h"
 #include "Prey.h"
 #include "Ecosystem.h"
@@ -9,6 +10,7 @@
 #include <SFML/Graphics.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <memory>
 #include <random>
@@ -82,9 +84,7 @@ void testSpatialGrid() {
 	std::vector<std::unique_ptr<Prey>> prey;
 	auto addPrey = [&](float x, float y) {
 		prey.push_back(std::make_unique<Prey>(sf::Vector2f(x, y), cfg::PREY_INIT_ENERGY,
-			cfg::MAX_AGE, cfg::PREY_SPEED, cfg::PREY_MAX_ENERGY, cfg::PREY_METABOLISM,
-			cfg::PREY_REPRO_RATE, cfg::PREY_REPRO_THRESHOLD, cfg::PREY_FEEDING_RATE,
-			cfg::PREY_DETECTION_RANGE, gen));
+			Genome::createRandomPrey(gen), gen));
 	};
 
 	// Edge/corner placements exercise the toroidal wrap paths.
@@ -135,6 +135,135 @@ void testSpatialGrid() {
 			sf::Vector2f(qx(gen), qy(gen)), qr(gen), W, H);
 	}
 	check(mismatches == 0, "grid: dead objects filtered without rebuild");
+}
+
+Genome makeTestGenome(float offset) {
+	Genome genome;
+	genome.speed = 2.0f + offset;
+	genome.maxAge = 300 + static_cast<int>(offset);
+	genome.metabolismRate = 0.5f + offset * 0.1f;
+	genome.detectionRange = 40.0f + offset * 10.0f;
+	genome.maxEnergy = 120.0f + offset * 30.0f;
+	genome.reproductionRate = 0.2f + offset * 0.05f;
+	genome.reproductionThreshold = 60.0f + offset * 15.0f;
+	genome.feedingRate = 0.8f + offset * 0.1f;
+	genome.huntingSuccessRate = 0.2f + offset * 0.1f;
+	genome.size = 4.0f + offset * 0.5f;
+	genome.color = sf::Color(
+		static_cast<std::uint8_t>(200 - static_cast<int>(offset * 20.0f)),
+		static_cast<std::uint8_t>(120 - static_cast<int>(offset * 20.0f)),
+		static_cast<std::uint8_t>(40 - static_cast<int>(offset * 20.0f)),
+		255);
+	return genome;
+}
+
+std::vector<float> genomeTraits(const Genome& genome) {
+	return {
+		genome.speed,
+		static_cast<float>(genome.maxAge),
+		genome.metabolismRate,
+		genome.detectionRange,
+		genome.maxEnergy,
+		genome.reproductionRate,
+		genome.reproductionThreshold,
+		genome.feedingRate,
+		genome.huntingSuccessRate,
+		genome.size
+	};
+}
+
+bool sameColor(const sf::Color& a, const sf::Color& b) {
+	return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+void testInheritance() {
+	std::cout << "-- Genome inheritance --\n";
+	const Genome parent1 = makeTestGenome(0.0f);
+	const Genome parent2 = makeTestGenome(1.0f);
+	const std::vector<float> parent1Traits = genomeTraits(parent1);
+	const std::vector<float> parent2Traits = genomeTraits(parent2);
+	const std::size_t traitCount = parent1Traits.size();
+	std::vector<int> fromParent1(traitCount, 0);
+	std::vector<int> fromParent2(traitCount, 0);
+	int colorFromParent1 = 0;
+	int colorFromParent2 = 0;
+	bool valid = true;
+
+	std::mt19937 gen(2468);
+	for (int i = 0; i < 256; ++i) {
+		const Genome child = Genome::inherit(parent1, parent2, gen);
+		const std::vector<float> childTraits = genomeTraits(child);
+		for (std::size_t trait = 0; trait < traitCount; ++trait) {
+			if (childTraits[trait] == parent1Traits[trait]) {
+				++fromParent1[trait];
+			}
+			else if (childTraits[trait] == parent2Traits[trait]) {
+				++fromParent2[trait];
+			}
+			else {
+				valid = false;
+			}
+		}
+		if (sameColor(child.color, parent1.color)) {
+			++colorFromParent1;
+		}
+		else if (sameColor(child.color, parent2.color)) {
+			++colorFromParent2;
+		}
+		else {
+			valid = false;
+		}
+	}
+
+	bool bothParentsContribute = colorFromParent1 > 0 && colorFromParent2 > 0;
+	for (std::size_t trait = 0; trait < traitCount; ++trait) {
+		bothParentsContribute = bothParentsContribute && fromParent1[trait] > 0 && fromParent2[trait] > 0;
+	}
+	check(valid, "inheritance: every child trait comes from a parent");
+	check(bothParentsContribute, "inheritance: both parents contribute traits");
+}
+
+void testMutation() {
+	std::cout << "-- Genome mutation --\n";
+	namespace cfg = EcosystemConfig;
+	const Genome parent = makeTestGenome(0.0f);
+	const std::vector<float> parentTraits = genomeTraits(parent);
+	const std::size_t traitCount = parentTraits.size();
+	std::vector<int> changedTraits(traitCount, 0);
+	int colorChanges = 0;
+	bool boundsOk = true;
+
+	std::mt19937 gen(1357);
+	for (int i = 0; i < 512; ++i) {
+		const Genome child = parent.mutate(gen);
+		const std::vector<float> childTraits = genomeTraits(child);
+		boundsOk = boundsOk &&
+			child.speed >= cfg::GENOME_MIN_SPEED && child.speed <= cfg::GENOME_MAX_SPEED &&
+			child.maxAge >= 1 && child.maxAge <= static_cast<int>(cfg::MAX_AGE) &&
+			child.metabolismRate >= 0.1f && child.metabolismRate <= cfg::GENOME_MAX_METABOLISM &&
+			child.detectionRange >= cfg::GENOME_MIN_DETECTION_RANGE && child.detectionRange <= cfg::GENOME_MAX_DETECTION_RANGE &&
+			child.maxEnergy >= cfg::GENOME_MIN_MAX_ENERGY && child.maxEnergy <= cfg::GENOME_MAX_MAX_ENERGY &&
+			child.reproductionRate >= cfg::GENOME_MIN_REPRODUCTION_RATE && child.reproductionRate <= cfg::GENOME_MAX_REPRODUCTION_RATE &&
+			child.reproductionThreshold >= 1.0f && child.reproductionThreshold <= child.maxEnergy &&
+			child.feedingRate >= cfg::GENOME_MIN_FEEDING_RATE && child.feedingRate <= cfg::GENOME_MAX_FEEDING_RATE &&
+			child.huntingSuccessRate >= cfg::GENOME_MIN_HUNTING_SUCCESS_RATE && child.huntingSuccessRate <= cfg::GENOME_MAX_HUNTING_SUCCESS_RATE &&
+			child.size >= cfg::GENOME_MIN_SIZE && child.size <= cfg::GENOME_MAX_SIZE &&
+			child.color.a == parent.color.a;
+		for (std::size_t trait = 0; trait < traitCount; ++trait) {
+			if (childTraits[trait] != parentTraits[trait]) {
+				++changedTraits[trait];
+			}
+		}
+		if (!sameColor(child.color, parent.color)) {
+			++colorChanges;
+		}
+	}
+
+	const bool everyTraitMutated = std::all_of(changedTraits.begin(), changedTraits.end(),
+		[](int count) { return count > 0; });
+	check(boundsOk, "mutation: traits stay within configured bounds");
+	check(everyTraitMutated, "mutation: every numeric trait can change");
+	check(colorChanges > 0, "mutation: color channels can change");
 }
 
 void testDeterminism() {
@@ -215,6 +344,8 @@ namespace SelfTest {
 int runAll() {
 	std::cout << "=== Ecosystem self-test ===\n";
 	testSpatialGrid();
+	testInheritance();
+	testMutation();
 	testDeterminism();
 	testStatsSane();
 	std::cout << "===========================\n";

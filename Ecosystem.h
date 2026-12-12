@@ -65,5 +65,7 @@ public:
 	// can reuse its own storage instead of allocating vectors each frame.
 	void getPositions(std::vector<sf::Vector2f>& predatorPositions, std::vector<sf::Vector2f>& preyPositions) const;
 	void getPlantPositions(std::vector<sf::Vector2f>& positions) const;
+	void getColors(std::vector<sf::Color>& predatorColors, std::vector<sf::Color>& preyColors) const;
+	void getSize(std::vector<float>& predatorSizes, std::vector<float>& preySizes) const;
 };
 

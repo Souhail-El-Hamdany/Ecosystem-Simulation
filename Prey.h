@@ -13,9 +13,7 @@ private:
 	int foodCooldown = 0;         // ticks until the next plant re-query
 
 public:
-	Prey(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy,
-		 float metabolismRate, float reproductionRate, float reproductionThreshold,
-		 float feedingRate, float detectionRange, std::mt19937& gen);
+	Prey(sf::Vector2f position, float energy, const Genome& genome, std::mt19937& gen);
 
 	Predator* getThreat() const { return threat; }
 	void setThreat(Predator* t) { threat = t; }

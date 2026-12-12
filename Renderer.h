@@ -17,6 +17,10 @@ private:
     std::vector<sf::Vector2f> predatorPositions;
     std::vector<sf::Vector2f> preyPositions;
     std::vector<sf::Vector2f> plantPositions;
+    std::vector<sf::Color> predatorColors;
+    std::vector<sf::Color> preyColors;
+    std::vector<float> predatorRadii;
+    std::vector<float> preyRadii;
     sf::VertexArray predators;
     sf::VertexArray prey;
     sf::VertexArray plants;

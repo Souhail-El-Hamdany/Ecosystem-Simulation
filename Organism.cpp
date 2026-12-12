@@ -1,19 +1,15 @@
 #include "Organism.h"
 
-Organism::Organism(sf::Vector2f position, float energy, float maxAge, float speed, float maxEnergy,
-	 float metabolismRate, float reproductionRate, float reproductionThreshold, float reproductionCost,
-	 float feedingRate, float detectionRange, std::mt19937& gen)
-	: position(position), energy(energy), age(0.0f), maxAge(maxAge), speed(speed), maxEnergy(maxEnergy),
-	 metabolismRate(metabolismRate), reproductionRate(reproductionRate), reproductionThreshold(reproductionThreshold),
-	 reproductionCost(reproductionCost), feedingRate(feedingRate), detectionRange(detectionRange), movingToFood(false), alive(true),
+Organism::Organism(sf::Vector2f position, float energy, const Genome& genome, std::mt19937& gen)
+	: position(position), energy(energy), age(0.0f), genome(genome), movingToFood(false), alive(true),
 	 direction({0.0f, 0.0f}), directionChangeInterval(3.0f), gen(gen) {
 }
 
 void Organism::gainEnergy(float amount) {
 	if (alive) {
 		energy += amount;
-		if (energy > maxEnergy) {
-			energy = maxEnergy;
+		if (energy > genome.maxEnergy) {
+			energy = genome.maxEnergy;
 		}
 	}
 }
@@ -31,7 +27,7 @@ void Organism::consumeEnergy(float amount) {
 void Organism::updateAge(float deltaTime) {
 	if (alive) {
 		age += deltaTime;
-		if (age >= maxAge) {
+		if (age >= genome.maxAge) {
 			alive = false;
 		}
 	}
@@ -66,7 +62,7 @@ sf::Vector2f Organism::getDirection() const {
 
 void Organism::metabolize(float deltaTime) {
 	if (alive) {
-		consumeEnergy(metabolismRate * deltaTime);
+		consumeEnergy(genome.metabolismRate * deltaTime);
 	}
 }
 
@@ -78,44 +74,12 @@ bool Organism::isMovingToFood() const {
 	return movingToFood;
 }
 
-float Organism::getReproductionThreshold() const {
-	return reproductionThreshold;
-}
-
 void Organism::die() {
 	alive = false;
 }
 
-float Organism::getDetectionRange() const {
-	return detectionRange;
-}
-
-float Organism::getFeedingRate() const {
-	return feedingRate;
-}
-
-float Organism::getMaxAge() const {
-	return maxAge;
-}
-
-float Organism::getSpeed() const {
-	return speed;
-}
-
-float Organism::getMaxEnergy() const {
-	return maxEnergy;
-}
-
-float Organism::getMetabolismRate() const {
-	return metabolismRate;
-}
-
-float Organism::getReproductionRate() const {
-	return reproductionRate;
-}
-
-float Organism::getReproductionCost() const {
-	return reproductionCost;
+const Genome& Organism::getGenome() const {
+	return genome;
 }
 
 bool Organism::isAlive() const {

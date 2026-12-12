@@ -30,6 +30,7 @@
     <ClInclude Include="Ecosystem.h" />
     <ClInclude Include="EcosystemConfig.h" />
     <ClInclude Include="EcosystemStats.h" />
+    <ClInclude Include="Genome.h" />
     <ClInclude Include="Organism.h" />
     <ClInclude Include="Predator.h" />
     <ClInclude Include="Prey.h" />
@@ -44,6 +45,7 @@
     <ClCompile Include="DataLogger.cpp" />
     <ClCompile Include="Ecosystem.cpp" />
     <ClCompile Include="EcosystemStats.cpp" />
+    <ClCompile Include="Genome.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Organism.cpp" />
     <ClCompile Include="Predator.cpp" />

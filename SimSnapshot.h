@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Genome.h"
+#include "EcosystemStats.h"
+
 struct SimSnapshot {
     float simTime = 0.0f;
     
@@ -9,4 +12,10 @@ struct SimSnapshot {
 
     float avgPreyEnergy = 0.0f;
     float avgPredatorEnergy = 0.0f;
+
+    Genome avgPreyGenome{};
+    Genome avgPredatorGenome{};
+
+    GenomeTraitStats stddevPrey{};
+    GenomeTraitStats stddevPredator{};
 };

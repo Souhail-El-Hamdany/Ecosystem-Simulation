@@ -45,23 +45,25 @@ void Renderer::render() {
 
     // Reuse member buffers; clear() keeps their capacity.
     simulation.getPositions(predatorPositions, preyPositions);
+    simulation.getColors(predatorColors, preyColors);
+    simulation.getSize(predatorRadii, preyRadii);
     simulation.getPlantPositions(plantPositions);
 
     predators.clear();
-    for (const auto& position : predatorPositions) {
-        appendCircle(predators, position, 5.f, sf::Color::Red);
+    for (size_t i = 0; i < predatorPositions.size(); ++i) {
+        appendCircle(predators, predatorPositions[i], predatorRadii[i], predatorColors[i]);
     }
     window.draw(predators);
 
     prey.clear();
-    for (const auto& position : preyPositions) {
-        appendCircle(prey, position, 3.f, sf::Color::Yellow);
+    for (size_t i = 0; i < preyPositions.size(); ++i) {
+        appendCircle(prey, preyPositions[i], preyRadii[i], preyColors[i]);
     }
     window.draw(prey);
 
     plants.clear();
-    for (const auto& position : plantPositions) {
-        appendCircle(plants, position, 2.f, sf::Color::Green);
+    for (size_t i = 0; i < plantPositions.size(); ++i) {
+        appendCircle(plants, plantPositions[i], 2.f, sf::Color::Yellow);
     }
     window.draw(plants);
 
