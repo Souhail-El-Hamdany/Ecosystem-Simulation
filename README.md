@@ -20,7 +20,14 @@ surplus energy to spend.
   the offspring spawn nearby. All three species are capped by carrying-capacity limits.
 - **Vegetation regeneration** — plants regenerate energy at a fixed rate up to their maximum.
   Mature plants (`age >= PLANT_ADULT_AGE`) reproduce by budding offspring near the parent while
-  above their reproduction threshold.
+  above their reproduction threshold. Each plant owns a phase slot in
+  `0..PLANT_REPRO_INTERVAL_TICKS-1`, so budding rolls are staggered across ticks instead of
+  the whole population rolling in lockstep.
+- **Terrain** — the world is overlaid with a `TERRAIN_CELL_SIZE` (40 px) grid of water,
+  fertile, normal, and impassable (rocky) cells generated from the seed. Water and rock block
+  movement (organisms slide along the blocked axis instead), all spawns and buds are gated to
+  passable cells, and a plant's budding probability is scaled by the terrain energy bonus of
+  the cell it sits on. The renderer bakes the static map into a single vertex array.
 - **Spontaneous immigration** — at low per-second rates, new plants, prey, and predators can
   appear spontaneously at random positions ("seeds" / migrants), capped by each species'
   carrying capacity. This prevents absorbing extinctions and rescues crashing populations.
@@ -46,16 +53,17 @@ surplus energy to spend.
 | `Organism` | Abstract base for mobile organisms: position, energy, age, a `Genome` of heritable traits, random-walk direction, and energy gain/consume helpers. |
 | `Prey` | `Organism` subclass that caches a threat pointer and a food pointer plus per-tick cooldowns so it does not re-query the grids every frame. |
 | `Predator` | `Organism` subclass that caches a quarry pointer and adds a hunting success probability. |
-| `Vegetation` | Stationary "plant" object with its own energy budget, regeneration rate, and budding reproduction. Not an `Organism` — it cannot move or metabolize. |
+| `Vegetation` | Stationary "plant" object with its own energy budget, regeneration rate, age, and a reproduction phase slot that staggers budding across ticks. Not an `Organism` — it cannot move or metabolize. |
+| `TerrainField` | Static terrain grid (`CellType::WATER/FERTILE/NORMAL/IMPASSABLE`) generated from its own seeded RNG so it never perturbs the simulation stream. Provides `GetTerrainType`, `isPassable`, `GetEnergyBonus`, and `GetTerrainColor`; lookups wrap toroidally like the world. |
 | `SpatialGrid<T>` | Uniform grid over the world supporting `rebuildGrid`, `forEachInRadius`, and `nearest(position, maxDistance)`. Dead objects are filtered out during rebuild. |
 | `Simulation` | Owns the `Ecosystem` and `DataLogger`; runs a fixed-timestep (60 Hz) accumulator loop with a configurable time scale, pause, and per-second CSV logging of population/energy stats. |
-| `Renderer` | SFML draw layer; reads positions from `Simulation` into reusable buffers and draws organisms each frame. |
+| `Renderer` | SFML draw layer; reads positions from `Simulation` into reusable buffers, draws a pre-baked terrain mesh plus organisms each frame. |
 | `EcosystemConfig` | Header-only namespace of `inline constexpr` tuning constants — all simulation parameters live here. |
 | `EcosystemStats` / `SimSnapshot` | Plain data structs for population counts, births/deaths, average energies, per-trait genome means (`Genome`), and per-trait genome standard deviations (`GenomeTraitStats`). |
 | `Genome` / `GenomeTraitStats` | `Genome` holds an organism's heritable traits; `GenomeTraitStats` holds the population standard deviation of each trait, computed in `Ecosystem::calculateAvgs`. |
 | `DataLogger` | Buffers `SimSnapshot`s and writes `simulation_data.csv` next to the executable on exit, including per-trait mean (`*_speed`, …) and stddev (`*_sd`) columns. |
 | `ScopedTimer` (`chrono_timer.h`) | RAII microsecond timer that prints a per-second breakdown of instrumented `Ecosystem::update` phases to stdout. |
-| `SelfTest` | `--selftest` checks: `SpatialGrid::nearest` vs brute-force toroidal scan, two-run determinism, and population/energy sanity bounds. |
+| `SelfTest` | `--selftest` checks: `SpatialGrid::nearest` vs brute-force toroidal scan, `TerrainField` dimensions/fractions/wrapping/passability/seed determinism, the `adultAge` reproduction gate, two-run determinism, and population/energy sanity bounds. |
 
 ## Simulation mechanics
 
@@ -63,31 +71,44 @@ surplus energy to spend.
   when energy reaches zero or age exceeds its genome `maxAge` trait (bounded by `MAX_AGE`).
   `gainEnergy` clamps at `maxEnergy`; `consumeEnergy` kills the organism at zero.
 - **Movement** — organisms move at a fixed pixel speed along a direction. When no target is
-  sensed they pick a new random direction every ~3 s. All steering uses *toroidal* deltas, so
-  targets and proximity behave correctly across the wrap-around world edges.
+  sensed they pick a new random direction every ~3 s. Every step is checked against the
+  terrain: if the destination is water or impassable rock the organism slides along whichever
+  single axis stays on passable ground, and stays in place if neither does. All steering uses
+  *toroidal* deltas, so targets and proximity behave correctly across the wrap-around world
+  edges (terrain lookups wrap the same way).
 - **Detection** — `senseThreat` / `senseFood` / `senseQuarry` query the spatial grids for the
   nearest object within `detectionRange`. Results are cached on the organism and only re-queried
-  every `SENSE_INTERVAL_TICKS` (4) ticks, or immediately if the cached target dies or becomes
-  invalid — this amortizes the grid lookups across frames.
+  on a per-organism interval drawn uniformly from `SENSE_INTERVAL_TICKS..SENSE_INTERVAL_MAX_TICKS`
+  (4–8), or immediately if the cached target dies or becomes invalid. Each organism also starts
+  with a random cooldown phase, so the population's grid queries are spread across ticks
+  instead of firing in lockstep — this amortizes the lookups without synchronized bursts.
 - **Hunting** — when a predator reaches its quarry (distance² ≤ 1) it rolls a Bernoulli trial
   against `PREDATOR_HUNTING_SUCCESS` (0.3). Success transfers `feedingRate` × prey energy to the
   predator and kills the prey; failure leaves both alive to continue the chase.
 - **Feeding (prey)** — reaching a plant transfers `feedingRate` × plant energy to the prey and
   drains the plant to zero.
-- **Reproduction** — once per tick a mature organism (`age >= adultAge`) above its reproduction
-  threshold rolls `reproductionRate × deltaTime` as a probability. Reproduction is deferred:
-  candidates are
-  collected in scratch vectors during the population loop and actually reproduced afterward,
-  so kills earlier in the same frame can't be resurrected. The parent pays `*_CHILD_ENERGY`
+- **Reproduction** — once per tick a mature organism (`age >= adultAge` genome trait) above its
+  reproduction threshold rolls `reproductionRate × deltaTime` as a probability. Reproduction is
+  deferred: candidates are collected in scratch vectors during the population loop and actually
+  reproduced afterward, so kills earlier in the same frame can't be resurrected. Before the
+  parent pays, the offspring's spawn position is checked against the terrain — births into
+  water or rock are skipped without charging energy. The parent then pays `*_CHILD_ENERGY`
   and the offspring gets a mutated copy of the parent's `Genome` (`Genome::mutate`), spawning
   within `*_SPAWN_RADIUS` of the parent. A parent that cannot afford the child-energy cost
   does not reproduce (prevents posthumous births that would create energy).
+- **Plant budding** — each tick advances a `plantReproPhase` counter
+  (`0..PLANT_REPRO_INTERVAL_TICKS-1`); only plants whose phase slot matches the current tick
+  are eligible, and each eligible plant must also be mature (`age >= PLANT_ADULT_AGE`) and
+  above its reproduction threshold. The budding probability is
+  `reproductionRate × deltaTime × terrain.GetEnergyBonus(cell under the plant)`, so plants on
+  fertile ground bud more often and plants on poor terrain less. The bud's position is
+  terrain-checked before the parent is charged its reproduction threshold.
 - **Immigration** — after budding, `spontaneousSpawning` rolls once per species per tick:
   with probability `SPAWN_*_RATE × deltaTime` a new organism of that species appears at a
-  uniform random position with its species' initial energy and traits, provided the
-  population is below its carrying capacity.
+  uniform random *passable* position (water/rock cells are re-rolled) with its species'
+  initial energy and traits, provided the population is below its carrying capacity.
 - **World** — positions wrap modulo world width/height (`handleBoundaries`), making the map a
-  torus with no edges.
+  torus with no edges; the terrain grid wraps identically, so there are no terrain seams.
 
 ## Configuration parameters
 
@@ -118,8 +139,12 @@ multiplied by `deltaTime`; distances are pixels, energies are abstract units.
 | `PLANT_REPRO_RATE` / `PLANT_REPRO_THRESHOLD` | 0.35 /s / 30 | Budding rate and required energy |
 | `PLANT_CHILD_ENERGY` / `PLANT_SPAWN_RADIUS` / `PLANT_MAX_COUNT` | 15 / 25 px / 2000 | Offspring energy, spread, carrying capacity |
 | `PLANT_ADULT_AGE` | 20 s | Minimum age before a plant can bud |
+| `PLANT_REPRO_INTERVAL_TICKS` | 6 | Phase slots (0–5) that stagger plant budding across ticks |
 | `GRID_CELL_SIZE` | 100 px | Spatial grid cell edge length |
-| `SENSE_INTERVAL_TICKS` | 4 | Ticks between target re-queries |
+| `SENSE_INTERVAL_TICKS` / `SENSE_INTERVAL_MAX_TICKS` | 4 / 8 | Per-organism sense re-query interval is drawn uniformly from this range |
+| `TERRAIN_CELL_SIZE` | 40 px | Terrain grid cell edge length (800×800 world ⇒ 20×20 cells) |
+| `TERRAIN_WATER_FRACTION` / `TERRAIN_FERTILE_FRACTION` / `TERRAIN_NORMAL_FRACTION` / `TERRAIN_IMPASSABLE_FRACTION` | 0.2 / 0.3 / 0.4 / 0.1 | Target cell-type shares, assigned by one seeded roll per cell |
+| `TERRAIN_*_ENERGY_BONUS` | 1.5 / 1.0 / 0.5 / 0.0 | Multiplier on a plant's budding probability by the terrain under it (fertile / normal / water / impassable) |
 | `MAX_AGE` | 5000 s | Upper bound on the `maxAge` genome trait |
 | `ORGANISM_ADULT_AGE` | 20 s | Initial/jitter center for the heritable `adultAge` reproduction gate |
 | `SIMULATION_SEED` | 10 | RNG seed — restart replays the same run |
@@ -151,7 +176,7 @@ Ecosystem.exe --headless --bench --ticks 60000 --seed 10
 | `--bench` | With `--headless`, also report wall-clock time per tick. The `ScopedTimer` phase breakdown still prints to stdout about once per wall-clock second. |
 | `--ticks N` | Fixed steps to run (default 36000 ≈ 600 sim-seconds). |
 | `--seed S` | RNG seed, or `random` for a seed drawn from `std::random_device` (default `SIMULATION_SEED`). Same seed + same flags ⇒ bit-identical CSV. |
-| `--csv PATH` | Output CSV path (default: `simulation_data.csv` next to the exe). One row per simulated second: population counts, average energies, per-trait genome means, and per-trait genome standard deviations (`*_sd` columns). |
+| `--csv PATH` | Output CSV path (default: `simulation_data.csv` next to the exe). One row per simulated second: population counts, average energies, per-trait genome means (including `adult_age`), and per-trait genome standard deviations (`*_sd` columns). |
 
 `Simulation::stepFixed()` performs exactly one 60 Hz simulation step; the GUI
 path (`update()`) is a real-time accumulator that calls it, so headless runs
@@ -165,8 +190,9 @@ organism performs every tick. This simulation avoids that with:
 - **Spatial grids** — `SpatialGrid` buckets each population into 100 px cells. `nearest()` only
   scans cells overlapping the query radius, reducing each sense query from O(n) to roughly
   O(local density). The world is 800×800, so there are only 8×8 cells per grid.
-- **Cached sensing** — each organism stores its last target and only re-queries the grid every
-  `SENSE_INTERVAL_TICKS` ticks (or when the cached target dies), cutting grid queries by ~4×.
+- **Cached sensing** — each organism stores its last target and only re-queries the grid on its
+  own randomized interval (4–8 ticks, with staggered initial phases) or when the cached target
+  dies, cutting grid queries by ~6× on average without synchronized bursts.
 - **Grid rebuild timing** — `plantGrid` and `predatorGrid` are rebuilt once before the prey loop;
   `preyGrid` is rebuilt once after prey have moved, so predators always sense post-move prey
   positions. Newborns appear in the grids one frame later, which is an accepted approximation.
@@ -263,12 +289,15 @@ Notable trajectories (prey / predator mean at t≈1 s → t≈600 s):
 
 ## Limitations
 
-- **No spatial structure for plants** — plants are dimensionless points; there is no terrain,
-  water, obstacles, or plant clustering beyond budding near parents.
+- **Terrain is static and random** — the map is generated once from the seed with no spatial
+  coherence (no continents, rivers, or elevation); cell types are independent rolls, so
+  "fertile" areas are scattered noise rather than regions. Terrain affects movement,
+  reproduction placement, and plant budding rate only — it does not change metabolism,
+  detection, or predation.
 - **Instant, omniscient-ish sensing** — detection is a hard radius check with no occlusion,
   line-of-sight, or sensor noise; prey also see predators at the same range they see plants.
 - **Evasion is purely reactive** — prey flee directly away from the nearest predator and do not
-  anticipate, herd, or use cover.
+  anticipate, herd, or use cover (terrain only blocks movement; it is not used for stealth).
 - **No physical interaction** — organisms pass through each other; "catching" is purely a
   distance² ≤ 1 check, and there is no collision or body size.
 - **Single-parent reproduction** — `Genome::inherit` (two-parent crossover) exists and is
