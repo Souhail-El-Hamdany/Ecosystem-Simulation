@@ -15,17 +15,18 @@ surplus energy to spend.
   its stored energy (scaled by their feeding rate, capped at the plant's energy so a mutated
   `feedingRate > 1` cannot create energy). Drained plants hit zero energy and are removed;
   the plant population is maintained by budding and immigration.
-- **Reproduction** — organisms above an energy threshold reproduce stochastically at a per-second
-  rate. The parent pays a fixed child-energy cost and the offspring spawn nearby. All three
-  species are capped by carrying-capacity limits.
-- **Vegetation regeneration** — plants regenerate energy at a fixed rate up to their maximum,
-  and reproduce by budding offspring near the parent while above their reproduction threshold.
+- **Reproduction** — organisms above an energy threshold and at or past their genome `adultAge`
+  reproduce stochastically at a per-second rate. The parent pays a fixed child-energy cost and
+  the offspring spawn nearby. All three species are capped by carrying-capacity limits.
+- **Vegetation regeneration** — plants regenerate energy at a fixed rate up to their maximum.
+  Mature plants (`age >= PLANT_ADULT_AGE`) reproduce by budding offspring near the parent while
+  above their reproduction threshold.
 - **Spontaneous immigration** — at low per-second rates, new plants, prey, and predators can
   appear spontaneously at random positions ("seeds" / migrants), capped by each species'
   carrying capacity. This prevents absorbing extinctions and rescues crashing populations.
 - **Genome inheritance & mutation** — every organism carries a `Genome` of heritable traits
-  (speed, metabolism, detection range, energy budget, reproduction parameters, feeding rate,
-  body size, color, generation). Offspring inherit a mutated copy of the parent's genome:
+  (speed, max/adult age, metabolism, detection range, energy budget, reproduction parameters,
+  feeding rate, body size, color, generation). Offspring inherit a mutated copy of the parent's genome:
   each trait mutates with probability `GENOME_MUTATION_RATE` via a Gaussian perturbation
   (`GENOME_MUTATION_SIGMA` × trait magnitude) clamped to configured min/max bounds.
   Appearance (color, size) is rendered from the genome, so populations visibly diversify.
@@ -73,8 +74,9 @@ surplus energy to spend.
   predator and kills the prey; failure leaves both alive to continue the chase.
 - **Feeding (prey)** — reaching a plant transfers `feedingRate` × plant energy to the prey and
   drains the plant to zero.
-- **Reproduction** — once per tick an organism above its reproduction threshold rolls
-  `reproductionRate × deltaTime` as a probability. Reproduction is deferred: candidates are
+- **Reproduction** — once per tick a mature organism (`age >= adultAge`) above its reproduction
+  threshold rolls `reproductionRate × deltaTime` as a probability. Reproduction is deferred:
+  candidates are
   collected in scratch vectors during the population loop and actually reproduced afterward,
   so kills earlier in the same frame can't be resurrected. The parent pays `*_CHILD_ENERGY`
   and the offspring gets a mutated copy of the parent's `Genome` (`Genome::mutate`), spawning
@@ -115,9 +117,11 @@ multiplied by `deltaTime`; distances are pixels, energies are abstract units.
 | `PLANT_REGEN_RATE` | 10.0 /s | Energy regeneration |
 | `PLANT_REPRO_RATE` / `PLANT_REPRO_THRESHOLD` | 0.35 /s / 30 | Budding rate and required energy |
 | `PLANT_CHILD_ENERGY` / `PLANT_SPAWN_RADIUS` / `PLANT_MAX_COUNT` | 15 / 25 px / 2000 | Offspring energy, spread, carrying capacity |
+| `PLANT_ADULT_AGE` | 20 s | Minimum age before a plant can bud |
 | `GRID_CELL_SIZE` | 100 px | Spatial grid cell edge length |
 | `SENSE_INTERVAL_TICKS` | 4 | Ticks between target re-queries |
 | `MAX_AGE` | 5000 s | Upper bound on the `maxAge` genome trait |
+| `ORGANISM_ADULT_AGE` | 20 s | Initial/jitter center for the heritable `adultAge` reproduction gate |
 | `SIMULATION_SEED` | 10 | RNG seed — restart replays the same run |
 | `DATA_LOG_FILE` | `simulation_data.csv` | Output CSV written next to the exe |
 | `GENOME_MUTATION_RATE` | 0.25 | Per-trait mutation probability at reproduction |

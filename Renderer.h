@@ -2,15 +2,18 @@
 
 #include <SFML/Graphics.hpp>
 #include "Simulation.h"
+#include "TerrainField.h"
 
 class Renderer {
 private:
     sf::RenderWindow& window;
-    const Simulation& simulation;
+    Simulation& simulation;
+    const TerrainField& terrainField;
 
     // Persistent render resources: the font/text and the vertex arrays are
     // created once and refilled each frame, and the position buffers are
-    // reused so no per-frame heap allocations occur.
+    // reused so no per-frame heap allocations occur. terrainMesh is built
+    // once because the terrain never changes.
     sf::Font font;
     sf::Text text;
     bool fontLoaded = false;
@@ -24,9 +27,11 @@ private:
     sf::VertexArray predators;
     sf::VertexArray prey;
     sf::VertexArray plants;
+    sf::VertexArray terrainMesh;
 
 public:
-    Renderer(sf::RenderWindow& window, const Simulation& simulation);
+    Renderer(sf::RenderWindow& window, Simulation& simulation, const TerrainField& terrain);
+
     void render();
     void updateStats();
     float FPS();

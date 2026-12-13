@@ -8,6 +8,7 @@
 struct GenomeTraitStats {
 	float speed = 0.0f;
 	float maxAge = 0.0f;
+	float adultAge = 0.0f;
 	float metabolismRate = 0.0f;
 	float detectionRange = 0.0f;
 	float maxEnergy = 0.0f;

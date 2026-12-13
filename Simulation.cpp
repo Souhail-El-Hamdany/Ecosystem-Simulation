@@ -31,6 +31,9 @@ void Simulation::stepFixed() {
     ecosystem.update(fixedTimestep);
     if (simTime - lastLogTime >= 1.0f) {
         lastLogTime = simTime;
+        // Per-trait means/stddevs are only consumed by the CSV snapshot;
+        // compute them here (once per sim-second) rather than every tick.
+        ecosystem.calculateAvgs();
         EcosystemStats stats = ecosystem.getStats();
         int preyCount = stats.preyCount;
         int predatorCount = stats.predatorCount;

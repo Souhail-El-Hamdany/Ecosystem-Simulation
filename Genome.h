@@ -8,6 +8,7 @@ struct Genome {
     // Physical attributes
     float speed;
     int maxAge;
+    float adultAge;
     float metabolismRate;
     float detectionRange;
     float maxEnergy;

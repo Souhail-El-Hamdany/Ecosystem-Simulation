@@ -23,7 +23,9 @@ namespace EcosystemConfig {
 	inline constexpr float PLANT_MAX_COUNT = 2000;            // carrying capacity
 	inline constexpr float PLANT_SPAWN_RADIUS = 25.0f;        // max offset from parent
 	inline constexpr float PLANT_CHILD_ENERGY = 15.0f;        // energy newborn plants start with
-
+	inline constexpr float PLANT_ADULT_AGE = 20.0f;			// age at which plants become adults (reproduction)
+	inline constexpr int PLANT_REPRO_INTERVAL_TICKS = 6;           // how often plants reproduce (in update ticks)
+	
 	// ---- Prey ----
 	inline constexpr float PREY_INIT_ENERGY = 50.0f;
 	inline constexpr float PREY_MAX_ENERGY = 150.0f;
@@ -37,7 +39,6 @@ namespace EcosystemConfig {
 	inline constexpr float PREY_MAX_COUNT = 1500;             // carrying capacity
 	inline constexpr float PREY_SPAWN_RADIUS = 20.0f;        // max offset from parent
 	inline constexpr float PREY_SIZE = 3.0f;               // render radius / body size
-
 
 	// ---- Predator ----
 	inline constexpr float PREDATOR_INIT_ENERGY = 140.0f;
@@ -68,9 +69,10 @@ namespace EcosystemConfig {
 
 	// ---- Shared ----
 	inline constexpr unsigned int SIMULATION_SEED = 10u;   // RNG seed; chosen so populations coexist and oscillate
-	inline constexpr int SENSE_INTERVAL_TICKS = 4;        // ticks between target re-queries
+	inline constexpr int SENSE_INTERVAL_TICKS = 4;        // minimum ticks between target re-queries
+	inline constexpr int SENSE_INTERVAL_MAX_TICKS = 8;   // maximum; each organism draws a period in [MIN, MAX]
 	inline constexpr float MAX_AGE = 5000.0f;              // max organism age in simulation seconds
-
+	inline constexpr float ORGANISM_ADULT_AGE = 20.0f;		// age at which organisms become adults (reproduction)
 
 	// ---- Genome mutation / Inheritance ----
 	inline constexpr float GENOME_MUTATION_RATE = 0.25f;    // probability of a gene mutating during reproduction
@@ -100,4 +102,16 @@ namespace EcosystemConfig {
 
 	inline constexpr float GENOME_MAX_REPRODUCTION_RATE = 2.0f; // per second
 	inline constexpr float GENOME_MIN_REPRODUCTION_RATE = 0.0f;
+
+	// ---- TERRAIN ----
+	inline constexpr int TERRAIN_CELL_SIZE = 40;
+	inline constexpr float TERRAIN_WATER_FRACTION = 0.2f;
+	inline constexpr float TERRAIN_FERTILE_FRACTION = 0.3f; // rendered as grass
+	inline constexpr float TERRAIN_NORMAL_FRACTION = 0.4f;	// rendered as sand
+	inline constexpr float TERRAIN_IMPASSABLE_FRACTION = 0.1f;	// rendered as rocky
+	
+	inline constexpr float TERRAIN_FERTILE_ENERGY_BONUS = 1.5f; // energy bonus for fertile terrain
+	inline constexpr float TERRAIN_NORMAL_ENERGY_BONUS = 1.0f; // energy bonus for normal terrain
+	inline constexpr float TERRAIN_WATER_ENERGY_BONUS = 0.5f; // energy bonus for water
+	inline constexpr float TERRAIN_IMPASSABLE_ENERGY_BONUS = 0.0f; // energy bonus for impassable terrain
 }

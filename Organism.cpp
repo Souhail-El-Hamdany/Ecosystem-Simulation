@@ -1,8 +1,8 @@
 #include "Organism.h"
 
-Organism::Organism(sf::Vector2f position, float energy, const Genome& genome, std::mt19937& gen)
+Organism::Organism(sf::Vector2f position, float energy, const Genome& genome, std::mt19937& gen, int sense_interval)
 	: position(position), energy(energy), age(0.0f), genome(genome), movingToFood(false), alive(true),
-	 direction({0.0f, 0.0f}), directionChangeInterval(3.0f), gen(gen) {
+	 direction({0.0f, 0.0f}), directionChangeInterval(3.0f), sense_interval(sense_interval), gen(gen) {
 }
 
 void Organism::gainEnergy(float amount) {
@@ -39,6 +39,10 @@ sf::Vector2f Organism::getPosition() const {
 
 float Organism::getEnergy() const {
 	return energy;
+}
+
+float Organism::getAge() const {
+	return age;
 }
 
 void Organism::setDirection() {

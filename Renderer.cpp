@@ -1,8 +1,8 @@
 #include "Renderer.h"
 #include "Simulation.h"
+#include "EcosystemConfig.h"
 #include <SFML/Graphics.hpp>
 #include <cmath>
-#include <iostream>
 #include <string>
 
 namespace {
@@ -26,10 +26,21 @@ void appendCircle(sf::VertexArray& array, sf::Vector2f center, float radius, sf:
         }
     }
 }
-}
 
-Renderer::Renderer(sf::RenderWindow& window, const Simulation& simulation)
-    : window(window), simulation(simulation), text(font) {
+// Appends a quad as two triangles (6 vertices) to a Triangles VertexArray.
+void appendQuad(sf::VertexArray& array, sf::Vector2f position, sf::Vector2f size, sf::Color color) {
+    const sf::Vector2f p1 = position;
+    const sf::Vector2f p2 = { position.x + size.x, position.y };
+    const sf::Vector2f p3 = { position.x + size.x, position.y + size.y };
+    const sf::Vector2f p4 = { position.x, position.y + size.y };
+    for (const auto& v : { p1, p2, p3, p1, p3, p4 }) {
+        array.append(sf::Vertex{ v, color });
+    }
+}
+} // namespace
+
+Renderer::Renderer(sf::RenderWindow& window, Simulation& simulation, const TerrainField& terrain)
+    : window(window), simulation(simulation), terrainField(terrain), text(font) {
     fontLoaded = font.openFromFile("C:/Windows/Fonts/arial.ttf");
     text.setCharacterSize(16);
     text.setFillColor(sf::Color::White);
@@ -38,11 +49,25 @@ Renderer::Renderer(sf::RenderWindow& window, const Simulation& simulation)
     predators.setPrimitiveType(sf::PrimitiveType::Triangles);
     prey.setPrimitiveType(sf::PrimitiveType::Triangles);
     plants.setPrimitiveType(sf::PrimitiveType::Triangles);
+
+    // Terrain is static: bake the whole map into one vertex array once.
+    terrainMesh.setPrimitiveType(sf::PrimitiveType::Triangles);
+    const auto& cells = terrainField.GetTerrainMap();
+    const float cell = static_cast<float>(EcosystemConfig::TERRAIN_CELL_SIZE);
+    for (size_t y = 0; y < cells.size(); ++y) {
+        for (size_t x = 0; x < cells[y].size(); ++x) {
+            appendQuad(terrainMesh,
+                sf::Vector2f(static_cast<float>(x) * cell, static_cast<float>(y) * cell),
+                sf::Vector2f(cell, cell),
+                terrainField.GetTerrainColor(cells[y][x]));
+        }
+    }
 }
 
 void Renderer::render() {
     window.clear();
-
+    window.draw(terrainMesh);
+    
     // Reuse member buffers; clear() keeps their capacity.
     simulation.getPositions(predatorPositions, preyPositions);
     simulation.getColors(predatorColors, preyColors);

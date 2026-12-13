@@ -37,6 +37,7 @@
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="SelfTest.h" />
     <ClInclude Include="Simulation.h" />
+    <ClInclude Include="TerrainField.h" />
     <ClInclude Include="SimSnapshot.h" />
     <ClInclude Include="spatialGrid.h" />
     <ClInclude Include="Vegetation.h" />
@@ -54,6 +55,7 @@
     <ClCompile Include="SelfTest.cpp" />
     <ClCompile Include="Simulation.cpp" />
     <ClCompile Include="spatialGrid.cpp" />
+    <ClCompile Include="TerrainField.cpp" />
     <ClCompile Include="Vegetation.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">

@@ -125,7 +125,7 @@ int main(int argc, char* argv[]) {
 
 	sf::RenderWindow window(sf::VideoMode({ 800, 800 }), "Ecosystem Simulation");
 	Simulation sim(1.0f, sf::Clock());
-	Renderer renderer(window, sim);
+	Renderer renderer(window, sim, sim.getEcosystem().getTerrain());
 
 	sim.startSim(seed, args.csvPath);
 	while (window.isOpen()) {

@@ -3,9 +3,12 @@
 #include "Genome.h"
 #include "spatialGrid.h"
 #include "Prey.h"
+#include "Predator.h"
+#include "Vegetation.h"
 #include "Ecosystem.h"
 #include "EcosystemConfig.h"
 #include "EcosystemStats.h"
+#include "TerrainField.h"
 
 #include <SFML/Graphics.hpp>
 #include <algorithm>
@@ -141,6 +144,7 @@ Genome makeTestGenome(float offset) {
 	Genome genome;
 	genome.speed = 2.0f + offset;
 	genome.maxAge = 300 + static_cast<int>(offset);
+	genome.adultAge = 50.0f + offset;
 	genome.metabolismRate = 0.5f + offset * 0.1f;
 	genome.detectionRange = 40.0f + offset * 10.0f;
 	genome.maxEnergy = 120.0f + offset * 30.0f;
@@ -161,6 +165,7 @@ std::vector<float> genomeTraits(const Genome& genome) {
 	return {
 		genome.speed,
 		static_cast<float>(genome.maxAge),
+		static_cast<float>(genome.adultAge),
 		genome.metabolismRate,
 		genome.detectionRange,
 		genome.maxEnergy,
@@ -174,6 +179,105 @@ std::vector<float> genomeTraits(const Genome& genome) {
 
 bool sameColor(const sf::Color& a, const sf::Color& b) {
 	return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+
+void testTerrain() {
+	std::cout << "-- TerrainField --\n";
+	namespace cfg = EcosystemConfig;
+	constexpr float W = 800.0f;
+	constexpr float H = 800.0f;
+	constexpr int COLS = static_cast<int>(W / cfg::TERRAIN_CELL_SIZE);
+	constexpr int ROWS = static_cast<int>(H / cfg::TERRAIN_CELL_SIZE);
+
+	TerrainField terrain(W, H, 42u);
+	const auto& map = terrain.GetTerrainMap();
+
+	check(static_cast<int>(map.size()) == ROWS &&
+		static_cast<int>(map[0].size()) == COLS,
+		"terrain: map dimensions match world / cell size");
+
+	// Type fractions should roughly match the configured shares.
+	int counts[4] = { 0, 0, 0, 0 };
+	for (const auto& row : map) {
+		for (CellType cell : row) {
+			++counts[static_cast<int>(cell)];
+		}
+	}
+	const int total = COLS * ROWS;
+	const float tol = 0.10f;
+	const float expected[4] = {
+		cfg::TERRAIN_WATER_FRACTION, cfg::TERRAIN_FERTILE_FRACTION,
+		cfg::TERRAIN_NORMAL_FRACTION, cfg::TERRAIN_IMPASSABLE_FRACTION
+	};
+	bool fractionsOk = true;
+	for (int i = 0; i < 4; ++i) {
+		fractionsOk = fractionsOk &&
+			std::fabs(static_cast<float>(counts[i]) / total - expected[i]) <= tol;
+	}
+	check(fractionsOk, "terrain: cell type fractions near configured shares");
+
+	// Toroidal lookup: positions outside the world wrap onto the same cells.
+	const sf::Vector2f p(123.0f, 456.0f);
+	const CellType base = terrain.GetTerrainType(p);
+	check(terrain.GetTerrainType(p + sf::Vector2f(W, H)) == base &&
+		terrain.GetTerrainType(p - sf::Vector2f(W, H)) == base,
+		"terrain: lookup wraps by whole world size");
+	check(terrain.GetTerrainType(sf::Vector2f(-10.0f, -10.0f)) ==
+		terrain.GetTerrainType(sf::Vector2f(W - 10.0f, H - 10.0f)),
+		"terrain: negative positions wrap to far corner");
+
+	// Out-of-range coordinates must not crash and must stay consistent.
+	check(terrain.GetTerrainType(sf::Vector2f(W, H)) ==
+		terrain.GetTerrainType(sf::Vector2f(0.0f, 0.0f)),
+		"terrain: (width,height) wraps to origin");
+
+	// Passability must agree with the cell type everywhere on a sample grid.
+	bool passableOk = true;
+	for (float x = 1.0f; x < W; x += 37.0f) {
+		for (float y = 1.0f; y < H; y += 41.0f) {
+			const CellType t = terrain.GetTerrainType(sf::Vector2f(x, y));
+			const bool expectPassable = t != CellType::IMPASSABLE && t != CellType::WATER;
+			if (terrain.isPassable(sf::Vector2f(x, y)) != expectPassable) {
+				passableOk = false;
+			}
+		}
+	}
+	check(passableOk, "terrain: isPassable matches cell type on sample grid");
+
+	// Ecosystem exposes the same field; identical seeds give identical maps.
+	Ecosystem ecoA(W, H, 7u);
+	Ecosystem ecoB(W, H, 7u);
+	Ecosystem ecoC(W, H, 8u);
+	const auto& mapA = ecoA.getTerrain().GetTerrainMap();
+	const auto& mapB = ecoB.getTerrain().GetTerrainMap();
+	const auto& mapC = ecoC.getTerrain().GetTerrainMap();
+	check(mapA == mapB, "terrain: same seed produces identical map");
+	check(mapA != mapC, "terrain: different seed produces different map");
+
+	// Invariant: after populate + several updates, no organism may sit on an
+	// impassable cell (spawn gating + terrain-checked movement + spawn checks).
+	Ecosystem eco(W, H, 5u);
+	eco.populate(40, 10, 60);
+	constexpr float DT = 1.0f / 60.0f;
+	for (int i = 0; i < 600; ++i) {
+		eco.update(DT);
+	}
+	std::vector<sf::Vector2f> predPos, preyPos, plantPos;
+	eco.getPositions(predPos, preyPos);
+	eco.getPlantPositions(plantPos);
+	bool allPassable = true;
+	auto checkPassable = [&](const std::vector<sf::Vector2f>& pts) {
+		for (const auto& pt : pts) {
+			if (!eco.getTerrain().isPassable(pt)) {
+				allPassable = false;
+			}
+		}
+	};
+	checkPassable(predPos);
+	checkPassable(preyPos);
+	checkPassable(plantPos);
+	check(allPassable, "terrain: no organism ends up on impassable cells");
 }
 
 void testInheritance() {
@@ -240,6 +344,8 @@ void testMutation() {
 		boundsOk = boundsOk &&
 			child.speed >= cfg::GENOME_MIN_SPEED && child.speed <= cfg::GENOME_MAX_SPEED &&
 			child.maxAge >= 1 && child.maxAge <= static_cast<int>(cfg::MAX_AGE) &&
+			child.adultAge >= 1.0f && child.adultAge <= static_cast<float>(cfg::MAX_AGE) &&
+			child.adultAge <= static_cast<float>(child.maxAge) &&
 			child.metabolismRate >= 0.1f && child.metabolismRate <= cfg::GENOME_MAX_METABOLISM &&
 			child.detectionRange >= cfg::GENOME_MIN_DETECTION_RANGE && child.detectionRange <= cfg::GENOME_MAX_DETECTION_RANGE &&
 			child.maxEnergy >= cfg::GENOME_MIN_MAX_ENERGY && child.maxEnergy <= cfg::GENOME_MAX_MAX_ENERGY &&
@@ -281,6 +387,8 @@ void testDeterminism() {
 		b.update(DT);
 	}
 
+	a.calculateAvgs();
+	b.calculateAvgs();
 	const EcosystemStats sa = a.getStats();
 	const EcosystemStats sb = b.getStats();
 	const bool statsSame =
@@ -321,6 +429,7 @@ void testStatsSane() {
 		for (int i = 0; i < 60; ++i) {
 			eco.update(DT);
 		}
+		eco.calculateAvgs();
 		const EcosystemStats s = eco.getStats();
 		countsOk = countsOk && s.preyCount >= 0 && s.preyCount <= cfg::PREY_MAX_COUNT &&
 			s.predatorCount >= 0 && s.predatorCount <= cfg::PREDATOR_MAX_COUNT &&
@@ -337,6 +446,46 @@ void testStatsSane() {
 	check(accountingOk, "stats: deaths <= initial animals + births");
 }
 
+void testAdultAgeGate() {
+	std::cout << "-- Adult age reproduction gate --\n";
+	namespace cfg = EcosystemConfig;
+
+	Ecosystem eco(800.0f, 800.0f, 99u);
+	eco.populate(0, 0, 0);
+	std::mt19937 gen(1234);
+	const Genome genome = makeTestGenome(0.0f);
+
+	Prey juvenilePrey(sf::Vector2f(10.0f, 10.0f), 100.0f, genome, gen);
+	Predator juvenilePredator(sf::Vector2f(20.0f, 20.0f), 100.0f, genome, gen);
+	Vegetation juvenilePlant(sf::Vector2f(30.0f, 30.0f), cfg::PLANT_INIT_ENERGY,
+		cfg::PLANT_MAX_ENERGY, cfg::PLANT_REGEN_RATE, 1.0f, cfg::PLANT_REPRO_THRESHOLD, 0);
+
+	eco.reproduce(juvenilePrey);
+	eco.reproduce(juvenilePredator);
+	eco.reproduce(juvenilePlant);
+
+	EcosystemStats juvenileStats = eco.getStats();
+	std::vector<sf::Vector2f> plantPositions;
+	eco.getPlantPositions(plantPositions);
+	check(juvenileStats.births == 0 && juvenileStats.preyCount == 0 && juvenileStats.predatorCount == 0,
+		"adult age: juveniles cannot reproduce");
+	check(plantPositions.empty(), "adult age: juvenile plant cannot bud");
+
+	juvenilePrey.updateAge(genome.adultAge);
+	juvenilePredator.updateAge(genome.adultAge);
+	juvenilePlant.regenerate(cfg::PLANT_ADULT_AGE);
+
+	eco.reproduce(juvenilePrey);
+	eco.reproduce(juvenilePredator);
+	eco.reproduce(juvenilePlant);
+
+	EcosystemStats adultStats = eco.getStats();
+	eco.getPlantPositions(plantPositions);
+	check(adultStats.births == 2 && adultStats.preyCount == 1 && adultStats.predatorCount == 1,
+		"adult age: adults can reproduce");
+	check(plantPositions.size() == 1, "adult age: adult plant can bud");
+}
+
 } // namespace
 
 namespace SelfTest {
@@ -344,10 +493,12 @@ namespace SelfTest {
 int runAll() {
 	std::cout << "=== Ecosystem self-test ===\n";
 	testSpatialGrid();
+	testTerrain();
 	testInheritance();
 	testMutation();
 	testDeterminism();
 	testStatsSane();
+	testAdultAgeGate();
 	std::cout << "===========================\n";
 	if (g_failures == 0) {
 		std::cout << "SELFTEST PASSED\n";

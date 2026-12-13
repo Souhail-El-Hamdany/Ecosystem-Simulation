@@ -77,6 +77,7 @@ Genome Genome::mutate(std::mt19937& gen) const {
     child.size = mutateTrait(size, cfg::GENOME_MIN_SIZE, cfg::GENOME_MAX_SIZE, gen);
 
     child.maxAge = mutateMaxAge(maxAge, gen);
+    child.adultAge = mutateTrait(adultAge, 1.0f, static_cast<float>(child.maxAge), gen);
     child.color = mutateColor(color, gen);
     child.generation = generation +1;
     return child;
@@ -86,6 +87,7 @@ Genome Genome::inherit(const Genome& parent1, const Genome& parent2, std::mt1993
     Genome child;
     child.speed = pickParent(parent1.speed, parent2.speed, gen);
     child.maxAge = pickParent(parent1.maxAge, parent2.maxAge, gen);
+    child.adultAge = pickParent(parent1.adultAge, parent2.adultAge, gen);
     child.metabolismRate = pickParent(parent1.metabolismRate, parent2.metabolismRate, gen);
     child.detectionRange = pickParent(parent1.detectionRange, parent2.detectionRange, gen);
     child.maxEnergy = pickParent(parent1.maxEnergy, parent2.maxEnergy, gen);
@@ -104,6 +106,7 @@ Genome Genome::createRandomPrey(std::mt19937& gen) {
     Genome prey;
     prey.speed = jitterTrait(cfg::PREY_SPEED, cfg::GENOME_MIN_SPEED, cfg::GENOME_MAX_SPEED, gen);
     prey.maxAge = jitterAge(cfg::MAX_AGE, gen);
+    prey.adultAge = jitterTrait(cfg::ORGANISM_ADULT_AGE, 1.0f, cfg::MAX_AGE, gen);
     prey.metabolismRate = jitterTrait(cfg::PREY_METABOLISM, cfg::GENOME_MIN_METABOLISM, cfg::GENOME_MAX_METABOLISM, gen);
     prey.detectionRange = jitterTrait(cfg::PREY_DETECTION_RANGE, cfg::GENOME_MIN_DETECTION_RANGE, cfg::GENOME_MAX_DETECTION_RANGE, gen);
     prey.maxEnergy = jitterTrait(cfg::PREY_MAX_ENERGY, cfg::GENOME_MIN_MAX_ENERGY, cfg::GENOME_MAX_MAX_ENERGY, gen);
@@ -122,6 +125,7 @@ Genome Genome::createRandomPredator(std::mt19937& gen) {
     Genome predator;
     predator.speed = jitterTrait(cfg::PREDATOR_SPEED, cfg::GENOME_MIN_SPEED, cfg::GENOME_MAX_SPEED, gen);
     predator.maxAge = jitterAge(cfg::MAX_AGE, gen);
+    predator.adultAge = jitterTrait(cfg::ORGANISM_ADULT_AGE, 1.0f, cfg::MAX_AGE, gen);
     predator.metabolismRate = jitterTrait(cfg::PREDATOR_METABOLISM, cfg::GENOME_MIN_METABOLISM, cfg::GENOME_MAX_METABOLISM, gen);
     predator.detectionRange = jitterTrait(cfg::PREDATOR_DETECTION_RANGE, cfg::GENOME_MIN_DETECTION_RANGE, cfg::GENOME_MAX_DETECTION_RANGE, gen);
     predator.maxEnergy = jitterTrait(cfg::PREDATOR_MAX_ENERGY, cfg::GENOME_MIN_MAX_ENERGY, cfg::GENOME_MAX_MAX_ENERGY, gen);

@@ -8,7 +8,8 @@
 #include "Predator.h"
 #include "EcosystemStats.h"
 #include "spatialGrid.h"
-#include <SFML/graphics.hpp>
+#include "TerrainField.h"
+#include <SFML/Graphics.hpp>
 
 class Ecosystem {
 private:
@@ -29,12 +30,22 @@ private:
 	std::vector<Prey*> toReproducePrey;
 	std::vector<Predator*> toReproducePredators;
 
+	// Tick counter staggering the plant budding sweep; reset in populate()
+	// so restarts replay identically.
+	int plantReproPhase = 0;
+
 	SpatialGrid<Vegetation> plantGrid;
 	SpatialGrid<Prey> preyGrid;
 	SpatialGrid<Predator> predatorGrid;
 
 	float height; // Height of the ecosystem
 	float width; // Width of the ecosystem
+
+	// Moves an organism one step along direction, but only onto passable
+	// terrain. Falls back to axis-separated slides, then stays in place.
+	void moveWithTerrain(Organism& organism, sf::Vector2f direction, float deltaTime);
+
+	TerrainField terrain; // Static world terrain (water/fertile/normal/impassable cells)
 
 	EcosystemStats stats{};
 public:
@@ -55,10 +66,14 @@ public:
 
 	void reproduce(Prey& prey);
 	void reproduce(Predator& predator);
+	void reproduce(Vegetation& plant);
 	void plantSpawning(float deltaTime);
 	void spontaneousSpawning(float deltaTime);
 
+	// Cheap read of counters/last-computed avgs; call calculateAvgs()
+	// explicitly first if fresh per-trait means/stddevs are needed.
 	EcosystemStats getStats() const;
+	const TerrainField& getTerrain() const { return terrain; }
 	void calculateAvgs();
 	
 	// Fills caller-provided buffers with current positions so the renderer

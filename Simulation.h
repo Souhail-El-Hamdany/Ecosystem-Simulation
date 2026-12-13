@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Ecosystem.h"
-#include "SimSnapshot.h"
 #include "DataLogger.h"
 #include <SFML/System/Time.hpp>
 #include <string>
