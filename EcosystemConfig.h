@@ -25,6 +25,7 @@ namespace EcosystemConfig {
 	inline constexpr float PLANT_CHILD_ENERGY = 15.0f;        // energy newborn plants start with
 	inline constexpr float PLANT_ADULT_AGE = 20.0f;			// age at which plants become adults (reproduction)
 	inline constexpr int PLANT_REPRO_INTERVAL_TICKS = 6;           // how often plants reproduce (in update ticks)
+	inline constexpr int PLANT_MAX_PER_CELL = 20;                  // max plants per terrain cell (soft local cap)
 	
 	// ---- Prey ----
 	inline constexpr float PREY_INIT_ENERGY = 50.0f;
@@ -114,4 +115,5 @@ namespace EcosystemConfig {
 	inline constexpr float TERRAIN_NORMAL_ENERGY_BONUS = 1.0f; // energy bonus for normal terrain
 	inline constexpr float TERRAIN_WATER_ENERGY_BONUS = 0.5f; // energy bonus for water
 	inline constexpr float TERRAIN_IMPASSABLE_ENERGY_BONUS = 0.0f; // energy bonus for impassable terrain
+
 }

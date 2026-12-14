@@ -70,6 +70,7 @@ void finalizeTraitStddev(const GenomeTraitStats& var, int count, GenomeTraitStat
 Ecosystem::Ecosystem(float height, float width, unsigned int seed)
 	: height(height), width(width), plantGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), preyGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), predatorGrid(width, height, EcosystemConfig::GRID_CELL_SIZE), gen(seed),
 	  terrain(width, height, seed) {
+	plantCellCounts.assign(terrain.getCellCount(), 0);
 }
 
 void Ecosystem::setSeed(unsigned int seed) {
@@ -82,6 +83,7 @@ void Ecosystem::populate(int preyNum, int predatorNum, int vegetationNum) {
 	plants.clear();
 	stats = EcosystemStats{};
 	plantReproPhase = 0;
+	std::fill(plantCellCounts.begin(), plantCellCounts.end(), 0);
 
 	// Pre-size the population vectors and per-frame buffers so they don't
 	// reallocate while filling or during the first updates.
@@ -123,6 +125,7 @@ void Ecosystem::populate(int preyNum, int predatorNum, int vegetationNum) {
 		}
 		int repro_interval = std::uniform_int_distribution<int>(0, cfg::PLANT_REPRO_INTERVAL_TICKS - 1)(gen);
 		sf::Vector2f position(x, y);
+		++plantCellCounts[terrain.getCellIndex(position)];
 		Vegetation* plant = new Vegetation(position, cfg::PLANT_INIT_ENERGY, cfg::PLANT_MAX_ENERGY, cfg::PLANT_REGEN_RATE, cfg::PLANT_REPRO_RATE, cfg::PLANT_REPRO_THRESHOLD, repro_interval);
 		plants.push_back(std::unique_ptr<Vegetation>(plant));
 	}
@@ -159,6 +162,9 @@ void Ecosystem::handleBoundaries() {
 	ScopedTimer timer("handleBoundaries");
 	auto wrap = [this](auto& organism) {
 		sf::Vector2f pos = organism->getPosition();
+		if (pos.x >= 0.0f && pos.x < width && pos.y >= 0.0f && pos.y < height) {
+			return;
+		}
 		float wrappedX = std::fmod(pos.x, width);
 		if (wrappedX < 0) wrappedX += width;
 		float wrappedY = std::fmod(pos.y, height);
@@ -190,6 +196,9 @@ void Ecosystem::update(float deltaTime) {
 		predatorGrid.rebuildGrid(predators);
 	}
 
+	// One distribution reused by both organism loops instead of constructing
+	// a fresh one per organism per tick.
+	std::uniform_real_distribution<float> unitDist(0.0f, 1.0f);
 	{
 	ScopedTimer timer("update.preyLoop");
 	for (auto& p : prey) {
@@ -248,8 +257,7 @@ void Ecosystem::update(float deltaTime) {
 		}
 
 		if (p->getAge() >= genome.adultAge && p->getEnergy() > genome.reproductionThreshold) {
-			float probability = std::uniform_real_distribution<float>(0.0f, 1.0f)(gen);
-			if (probability < genome.reproductionRate * deltaTime) {
+			if (unitDist(gen) < genome.reproductionRate * deltaTime) {
 				toReproducePrey.push_back(p.get());
 			}
 		}
@@ -306,8 +314,7 @@ void Ecosystem::update(float deltaTime) {
 		}
 
 		if (p->getAge() >= genome.adultAge && p->getEnergy() > genome.reproductionThreshold) {
-			float probability = std::uniform_real_distribution<float>(0.0f, 1.0f)(gen);
-			if (probability < genome.reproductionRate * deltaTime) {
+			if (unitDist(gen) < genome.reproductionRate * deltaTime) {
 				toReproducePredators.push_back(p.get());
 			}
 		}
@@ -374,6 +381,13 @@ void Ecosystem::update(float deltaTime) {
 		plant->regenerate(deltaTime);
 	}
 	}
+	// Rebuild per-terrain-cell plant counts after deaths/regeneration and
+	// before budding/spontaneous spawning so the cell cap sees this frame's
+	// surviving plants. Mid-frame additions increment the counts manually.
+	std::fill(plantCellCounts.begin(), plantCellCounts.end(), 0);
+	for (const auto& plant : plants) {
+		++plantCellCounts[terrain.getCellIndex(plant->getPosition())];
+	}
 	// Each plant buds on its own phase slot, so budding rolls spread across
 	// every tick. deltaTime is scaled by the interval: a plant is checked
 	// once per PLANT_REPRO_INTERVAL_TICKS ticks, so the per-check probability
@@ -386,49 +400,66 @@ void Ecosystem::update(float deltaTime) {
 }
 
 Predator* Ecosystem::senseThreat(Prey& prey) {
+#ifdef ECOSYSTEM_PROFILE
 	ScopedTimer timer("senseThreat");
+#endif
 	if (prey.getThreatCooldown() > 0) {
 		Predator* cached = prey.getThreat();
 		if (cached == nullptr || cached->isAlive()) {
 			return cached;
 		}
 	}
-	Predator* nearest = predatorGrid.nearest(prey.getPosition(), prey.getGenome().detectionRange);
+	Predator* nearest = predatorGrid.nearest(prey.getPosition(), prey.getGenome().detectionRange,
+		[this, &prey](const Predator* p) {
+			return terrain.isReachable(prey.getPosition(), p->getPosition());
+		});
 	prey.setThreat(nearest);
 	prey.setThreatCooldown(prey.getSenseInterval());
 	return nearest;
 }
 
 Vegetation* Ecosystem::senseFood(Prey& prey) {
+#ifdef ECOSYSTEM_PROFILE
 	ScopedTimer timer("senseFood");
+#endif
 	if (prey.getFoodCooldown() > 0) {
 		Vegetation* cached = prey.getFood();
 		if (cached == nullptr || cached->getEnergy() > 0.0f) {
 			return cached;
 		}
 	}
-	Vegetation* nearest = plantGrid.nearest(prey.getPosition(), prey.getGenome().detectionRange);
+	Vegetation* nearest = plantGrid.nearest(prey.getPosition(), prey.getGenome().detectionRange,
+		[this, &prey](const Vegetation* v) {
+			return terrain.isReachable(prey.getPosition(), v->getPosition());
+		});
 	prey.setFood(nearest);
 	prey.setFoodCooldown(prey.getSenseInterval());
 	return nearest;
 }
 
 Prey* Ecosystem::senseQuarry(Predator& predator) {
+#ifdef ECOSYSTEM_PROFILE
 	ScopedTimer timer("senseQuarry");
+#endif
 	if (predator.getQuarryCooldown() > 0) {
 		Prey* cached = predator.getQuarry();
 		if (cached == nullptr || cached->isAlive()) {
 			return cached;
 		}
 	}
-	Prey* nearest = preyGrid.nearest(predator.getPosition(), predator.getGenome().detectionRange);
+	Prey* nearest = preyGrid.nearest(predator.getPosition(), predator.getGenome().detectionRange,
+		[this, &predator](const Prey* p) {
+			return terrain.isReachable(predator.getPosition(), p->getPosition());
+		});
 	predator.setQuarry(nearest);
 	predator.setQuarryCooldown(predator.getSenseInterval());
 	return nearest;
 }
 
 void Ecosystem::handlePreyVegetationInteraction(Prey& prey, Vegetation& vegetation) {
+#ifdef ECOSYSTEM_PROFILE
 	ScopedTimer timer("handlePreyVegetationInteraction");
+#endif
 	// feedingRate can exceed 1.0 through mutation; cap the gain at the
 	// plant's stored energy so a bite can never create energy.
 	const float plantEnergy = vegetation.getEnergy();
@@ -437,7 +468,9 @@ void Ecosystem::handlePreyVegetationInteraction(Prey& prey, Vegetation& vegetati
 }
 
 void Ecosystem::handlePredatorPreyInteraction(Predator& predator, Prey& prey) {
+#ifdef ECOSYSTEM_PROFILE
 	ScopedTimer timer("handlePredatorPreyInteraction");
+#endif
 	std::bernoulli_distribution successDist(predator.getHuntingSuccessRate());
 	if (successDist(gen)) {
 		// Same cap as above: a mutated feedingRate > 1 must not multiply energy.
@@ -448,7 +481,9 @@ void Ecosystem::handlePredatorPreyInteraction(Predator& predator, Prey& prey) {
 }
 
 void Ecosystem::reproduce(Prey& organism) {
-	ScopedTimer timer("reproduce");
+#ifdef ECOSYSTEM_PROFILE
+	ScopedTimer timer("reproduce.prey");
+#endif
 	sf::Vector2f position = organism.getPosition();
 	// Offspring start with a fixed energy budget and the parent pays the
 	// same amount, keeping the energy economy balanced. The parent must
@@ -461,10 +496,9 @@ void Ecosystem::reproduce(Prey& organism) {
 	if (organism.getAge() < organism.getGenome().adultAge) {
 		return;
 	}
-	sf::Vector2f spawnOffset(
-		std::uniform_real_distribution<float>(-EcosystemConfig::PREY_SPAWN_RADIUS, EcosystemConfig::PREY_SPAWN_RADIUS)(gen),
-		std::uniform_real_distribution<float>(-EcosystemConfig::PREY_SPAWN_RADIUS, EcosystemConfig::PREY_SPAWN_RADIUS)(gen)
-	);
+	std::uniform_real_distribution<float> offsetDist(
+		-EcosystemConfig::PREY_SPAWN_RADIUS, EcosystemConfig::PREY_SPAWN_RADIUS);
+	sf::Vector2f spawnOffset(offsetDist(gen), offsetDist(gen));
 	// Offspring can't materialize inside water/impassable cells. Check before
 	// the parent pays, so a blocked birth doesn't destroy energy.
 	if (!terrain.isPassable(position + spawnOffset)) {
@@ -478,7 +512,9 @@ void Ecosystem::reproduce(Prey& organism) {
 }
 
 void Ecosystem::reproduce(Predator& organism) {
-	ScopedTimer timer("reproduce");
+#ifdef ECOSYSTEM_PROFILE
+	ScopedTimer timer("reproduce.predator");
+#endif
 	sf::Vector2f position = organism.getPosition();
 	// Offspring start with a fixed energy budget and the parent pays the
 	// same amount, keeping the energy economy balanced. See reproduce(Prey&)
@@ -490,10 +526,9 @@ void Ecosystem::reproduce(Predator& organism) {
 	if (organism.getAge() < organism.getGenome().adultAge) {
 		return;
 	}
-	sf::Vector2f spawnOffset(
-		std::uniform_real_distribution<float>(-EcosystemConfig::PREDATOR_SPAWN_RADIUS, EcosystemConfig::PREDATOR_SPAWN_RADIUS)(gen),
-		std::uniform_real_distribution<float>(-EcosystemConfig::PREDATOR_SPAWN_RADIUS, EcosystemConfig::PREDATOR_SPAWN_RADIUS)(gen)
-	);
+	std::uniform_real_distribution<float> offsetDist(
+		-EcosystemConfig::PREDATOR_SPAWN_RADIUS, EcosystemConfig::PREDATOR_SPAWN_RADIUS);
+	sf::Vector2f spawnOffset(offsetDist(gen), offsetDist(gen));
 	if (!terrain.isPassable(position + spawnOffset)) {
 		return;
 	}
@@ -505,7 +540,9 @@ void Ecosystem::reproduce(Predator& organism) {
 }
 
 void Ecosystem::reproduce(Vegetation& plant) {
+#ifdef ECOSYSTEM_PROFILE
 	ScopedTimer timer("reproduce.plant");
+#endif
 	namespace cfg = EcosystemConfig;
 	if (plants.size() >= cfg::PLANT_MAX_COUNT ||
 		plant.getAge() < cfg::PLANT_ADULT_AGE ||
@@ -514,9 +551,8 @@ void Ecosystem::reproduce(Vegetation& plant) {
 	}
 	const float repThreshold = plant.getReproductionThreshold();
 	sf::Vector2f position = plant.getPosition();
-	float dx = std::uniform_real_distribution<float>(-cfg::PLANT_SPAWN_RADIUS, cfg::PLANT_SPAWN_RADIUS)(gen);
-	float dy = std::uniform_real_distribution<float>(-cfg::PLANT_SPAWN_RADIUS, cfg::PLANT_SPAWN_RADIUS)(gen);
-	sf::Vector2f newPosition = position + sf::Vector2f(dx, dy);
+	std::uniform_real_distribution<float> offsetDist(-cfg::PLANT_SPAWN_RADIUS, cfg::PLANT_SPAWN_RADIUS);
+	sf::Vector2f newPosition = position + sf::Vector2f(offsetDist(gen), offsetDist(gen));
 	if (newPosition.x < 0.0f) newPosition.x += width;
 	else if (newPosition.x > width) newPosition.x -= width;
 	if (newPosition.y < 0.0f) newPosition.y += height;
@@ -525,15 +561,23 @@ void Ecosystem::reproduce(Vegetation& plant) {
 	if (!terrain.isPassable(newPosition)) {
 		return;
 	}
+	// The child-cell check in reproduce() is the authoritative gate; the
+	// bud offset (PLANT_SPAWN_RADIUS) can cross a cell boundary, so the
+	// parent's cell is only an approximation and is not checked here.
+	if (plantCellCounts[terrain.getCellIndex(newPosition)] >= cfg::PLANT_MAX_PER_CELL) {
+		return;
+	}
 	plant.consume(repThreshold);
 	int repro_interval = std::uniform_int_distribution<int>(0, cfg::PLANT_REPRO_INTERVAL_TICKS - 1)(gen);
 	plants.push_back(std::make_unique<Vegetation>(newPosition, cfg::PLANT_CHILD_ENERGY, plant.getMaxEnergy(), plant.getRegenRate(), plant.getReproductionRate(), repThreshold, repro_interval));
+	++plantCellCounts[terrain.getCellIndex(newPosition)];
 }
 
 void Ecosystem::plantSpawning(float deltaTime) {
 	ScopedTimer timer("plantSpawning");
 	namespace cfg = EcosystemConfig;
 	const std::size_t originalPlantCount = plants.size();
+	std::uniform_real_distribution<float> unit(0.0f, 1.0f);
 	for (std::size_t i = 0; i < originalPlantCount && plants.size() < cfg::PLANT_MAX_COUNT; ++i) {
 		const auto& plant = plants[i];
 		// Only plants whose phase slot matches this tick are eligible;
@@ -546,8 +590,7 @@ void Ecosystem::plantSpawning(float deltaTime) {
 		}
 		float repThreshold = plant->getReproductionThreshold();
 		if (plant->getEnergy() > repThreshold) {
-			float probability = std::uniform_real_distribution<float>(0.0f, 1.0f)(gen);
-			if (probability < plant->getReproductionRate() * deltaTime * terrain.GetEnergyBonus(terrain.GetTerrainType(plant->getPosition()))) {
+			if (unit(gen) < plant->getReproductionRate() * deltaTime * terrain.GetEnergyBonus(terrain.GetTerrainType(plant->getPosition()))) {
 				reproduce(*plant);
 			}
 		}
@@ -567,12 +610,14 @@ void Ecosystem::spontaneousSpawning(float deltaTime) {
 		plantY = posY(gen);
 	}
 
-	if (unit(gen) < cfg::SPAWN_PLANT_RATE * deltaTime && plants.size() < cfg::PLANT_MAX_COUNT) {
+	if (unit(gen) < cfg::SPAWN_PLANT_RATE * deltaTime && plants.size() < cfg::PLANT_MAX_COUNT &&
+		plantCellCounts[terrain.getCellIndex(sf::Vector2f(plantX, plantY))] < cfg::PLANT_MAX_PER_CELL) {
 		int repro_interval = std::uniform_int_distribution<int>(0, cfg::PLANT_REPRO_INTERVAL_TICKS - 1)(gen);
 		plants.push_back(std::make_unique<Vegetation>(sf::Vector2f(plantX, plantY),
 			cfg::PLANT_INIT_ENERGY, cfg::PLANT_MAX_ENERGY, cfg::PLANT_REGEN_RATE,
 			cfg::PLANT_REPRO_RATE, cfg::PLANT_REPRO_THRESHOLD, repro_interval));
 		stats.vegetationCount++;
+		++plantCellCounts[terrain.getCellIndex(sf::Vector2f(plantX, plantY))];
 	}
 
 	float preyX = posX(gen);
@@ -602,7 +647,7 @@ void Ecosystem::spontaneousSpawning(float deltaTime) {
 	}
 }
 
-EcosystemStats Ecosystem::getStats() const {
+const EcosystemStats& Ecosystem::getStats() const {
 	return stats;
 }
 
@@ -650,7 +695,7 @@ void Ecosystem::calculateAvgs() {
 	if (preyCount > 0) {
 		stats.avgPreyEnergy /= preyCount;
 		stats.avgPreyGenome.speed = preySum.speed / preyCount;
-		stats.avgPreyGenome.maxAge = static_cast<float>(preySum.maxAge) / preyCount;
+		stats.avgPreyGenome.maxAge = static_cast<int>(std::lround(static_cast<float>(preySum.maxAge) / preyCount));
 		stats.avgPreyGenome.adultAge = preySum.adultAge / preyCount;
 		stats.avgPreyGenome.metabolismRate = preySum.metabolismRate / preyCount;
 		stats.avgPreyGenome.detectionRange = preySum.detectionRange / preyCount;
@@ -658,7 +703,7 @@ void Ecosystem::calculateAvgs() {
 		stats.avgPreyGenome.reproductionRate = preySum.reproductionRate / preyCount;
 		stats.avgPreyGenome.reproductionThreshold = preySum.reproductionThreshold / preyCount;
 		stats.avgPreyGenome.feedingRate = preySum.feedingRate / preyCount;
-		stats.avgPreyGenome.generation = preySum.generation / preyCount;
+		stats.avgPreyGenome.generation = static_cast<int>(std::lround(static_cast<float>(preySum.generation) / preyCount));
 		stats.avgPreyGenome.size = preySum.size / preyCount;
 	}
 	else {
@@ -667,7 +712,7 @@ void Ecosystem::calculateAvgs() {
 	if (predatorCount > 0) {
 		stats.avgPredatorEnergy /= predatorCount;
 		stats.avgPredatorGenome.speed = predatorSum.speed / predatorCount;
-		stats.avgPredatorGenome.maxAge = predatorSum.maxAge / predatorCount;
+		stats.avgPredatorGenome.maxAge = static_cast<int>(std::lround(static_cast<float>(predatorSum.maxAge) / predatorCount));
 		stats.avgPredatorGenome.adultAge = predatorSum.adultAge / predatorCount;
 		stats.avgPredatorGenome.metabolismRate = predatorSum.metabolismRate / predatorCount;
 		stats.avgPredatorGenome.detectionRange = predatorSum.detectionRange / predatorCount;
@@ -676,7 +721,7 @@ void Ecosystem::calculateAvgs() {
 		stats.avgPredatorGenome.reproductionThreshold = predatorSum.reproductionThreshold / predatorCount;
 		stats.avgPredatorGenome.feedingRate = predatorSum.feedingRate / predatorCount;
 		stats.avgPredatorGenome.huntingSuccessRate = predatorSum.huntingSuccessRate / predatorCount;
-		stats.avgPredatorGenome.generation = predatorSum.generation / predatorCount;
+		stats.avgPredatorGenome.generation = static_cast<int>(std::lround(static_cast<float>(predatorSum.generation) / predatorCount));
 		stats.avgPredatorGenome.size = predatorSum.size / predatorCount;
 	}
 	else {

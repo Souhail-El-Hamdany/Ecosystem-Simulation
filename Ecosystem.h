@@ -18,6 +18,9 @@ private:
 	std::vector<std::unique_ptr<Prey>> prey; // Prey organisms (typed to avoid runtime casts)
 	std::vector<std::unique_ptr<Predator>> predators; // Predator organisms
 	std::vector<std::unique_ptr<Vegetation>> plants; // Vector to hold all plants
+	// Per-terrain-cell plant counts, rebuilt each update before budding.
+	// Enforces PLANT_MAX_PER_CELL as a soft local carrying capacity.
+	std::vector<int> plantCellCounts;
 
 	// Corpses are kept for one extra frame so cached target pointers held by
 	// organisms can be validated (isAlive/getEnergy) before the objects are
@@ -72,7 +75,7 @@ public:
 
 	// Cheap read of counters/last-computed avgs; call calculateAvgs()
 	// explicitly first if fresh per-trait means/stddevs are needed.
-	EcosystemStats getStats() const;
+	const EcosystemStats& getStats() const;
 	const TerrainField& getTerrain() const { return terrain; }
 	void calculateAvgs();
 	

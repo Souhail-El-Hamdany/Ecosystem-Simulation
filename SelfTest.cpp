@@ -58,6 +58,25 @@ Prey* bruteNearest(const std::vector<std::unique_ptr<Prey>>& prey, sf::Vector2f 
 	return best;
 }
 
+template<typename Pred>
+Prey* bruteNearestFiltered(const std::vector<std::unique_ptr<Prey>>& prey, sf::Vector2f pos,
+	float maxDist, float w, float h, Pred accept) {
+	const float maxDist2 = maxDist * maxDist;
+	Prey* best = nullptr;
+	float bestDist2 = maxDist2;
+	for (const auto& p : prey) {
+		if (!p->isAlive() || !accept(p.get())) {
+			continue;
+		}
+		const float d2 = torusDist2(pos, p->getPosition(), w, h);
+		if (d2 < bestDist2) {
+			bestDist2 = d2;
+			best = p.get();
+		}
+	}
+	return best;
+}
+
 // Compares SpatialGrid::nearest against a brute-force toroidal scan.
 // Returns the number of mismatches found.
 int gridQueryMismatches(const std::vector<std::unique_ptr<Prey>>& prey,
@@ -138,6 +157,31 @@ void testSpatialGrid() {
 			sf::Vector2f(qx(gen), qy(gen)), qr(gen), W, H);
 	}
 	check(mismatches == 0, "grid: dead objects filtered without rebuild");
+
+	// Predicate overload: nearest(pos, r, accept) must match a brute-force
+	// scan applying the same filter.
+	const auto acceptRightHalf = [](const Prey* p) {
+		return p->getPosition().x >= W * 0.5f;
+	};
+	int predMismatches = 0;
+	for (int i = 0; i < 200; ++i) {
+		const sf::Vector2f q(qx(gen), qy(gen));
+		const float r = qr(gen);
+		Prey* expected = bruteNearestFiltered(prey, q, r, W, H, acceptRightHalf);
+		Prey* got = grid.nearest(q, r, acceptRightHalf);
+		if (expected == nullptr) {
+			predMismatches += (got == nullptr) ? 0 : 1;
+		}
+		else if (got == nullptr) {
+			predMismatches += 1;
+		}
+		else {
+			const float eD2 = torusDist2(q, expected->getPosition(), W, H);
+			const float gD2 = torusDist2(q, got->getPosition(), W, H);
+			predMismatches += std::fabs(eD2 - gD2) < 1e-3f ? 0 : 1;
+		}
+	}
+	check(predMismatches == 0, "grid: predicate overload matches filtered brute force");
 }
 
 Genome makeTestGenome(float offset) {
@@ -486,6 +530,233 @@ void testAdultAgeGate() {
 	check(plantPositions.size() == 1, "adult age: adult plant can bud");
 }
 
+void testPlantCellCap() {
+	std::cout << "-- Plant per-terrain-cell cap --\n";
+	namespace cfg = EcosystemConfig;
+
+	Ecosystem eco(800.0f, 800.0f, 77u);
+	eco.populate(0, 0, 0);
+
+	// Find a passable spot for the parent plant.
+	sf::Vector2f parentPos;
+	bool found = false;
+	for (float x = 20.0f; x < 800.0f && !found; x += 40.0f) {
+		for (float y = 20.0f; y < 800.0f && !found; y += 40.0f) {
+			if (eco.getTerrain().isPassable(sf::Vector2f(x, y))) {
+				parentPos = sf::Vector2f(x, y);
+				found = true;
+			}
+		}
+	}
+	check(found, "plant cap: found passable parent position");
+	if (!found) {
+		return;
+	}
+
+	// Adult, wealthy parent that can afford every bud; reproduce() itself
+	// is not probabilistic (the roll lives in plantSpawning), so each call
+	// attempts exactly one bud within PLANT_SPAWN_RADIUS of the parent.
+	Vegetation parent(parentPos, 1.0e6f, 1.0e6f, 0.0f, 0.0f, 1.0f, 0);
+	parent.regenerate(cfg::PLANT_ADULT_AGE);
+
+	constexpr int ATTEMPTS = 600;
+	for (int i = 0; i < ATTEMPTS; ++i) {
+		eco.reproduce(parent);
+	}
+
+	std::vector<sf::Vector2f> positions;
+	eco.getPlantPositions(positions);
+	// Children land within ~1 cell of the parent (toroidally), so at most
+	// 3x3 cells * PLANT_MAX_PER_CELL plants can ever exist. Without the cap
+	// all 600 attempts would succeed.
+	check(!positions.empty() && positions.size() < 400,
+		"plant cap: budding saturates below attempt count");
+
+	// Independent recount: no terrain cell may exceed the cap.
+	std::vector<int> perCell(eco.getTerrain().getCellCount(), 0);
+	for (const auto& pos : positions) {
+		++perCell[eco.getTerrain().getCellIndex(pos)];
+	}
+	const int maxPerCell = *std::max_element(perCell.begin(), perCell.end());
+	check(maxPerCell <= cfg::PLANT_MAX_PER_CELL,
+		"plant cap: no terrain cell exceeds PLANT_MAX_PER_CELL");
+}
+
+// Finds a TerrainField seed whose passable cells split into at least two
+// connected components, so reachability checks have something to reject.
+// Returns false if no seed in the search range fragments.
+bool findFragmentedTerrain(float w, float h, TerrainField& out,
+	int& compA, int& compB) {
+	for (unsigned int seed = 0; seed < 64; ++seed) {
+		TerrainField t(w, h, seed);
+		int a = -1;
+		int b = -1;
+		for (int i = 0; i < t.getCellCount() && b < 0; ++i) {
+			const int c = t.getComponent(i);
+			if (c < 0) {
+				continue;
+			}
+			if (a < 0) {
+				a = c;
+			}
+			else if (c != a) {
+				b = c;
+			}
+		}
+		if (b >= 0) {
+			out = std::move(t);
+			compA = a;
+			compB = b;
+			return true;
+		}
+	}
+	return false;
+}
+
+void testTerrainComponents() {
+	std::cout << "-- TerrainField connected components --\n";
+	namespace cfg = EcosystemConfig;
+	constexpr float W = 800.0f;
+	constexpr float H = 800.0f;
+	constexpr int CELL = cfg::TERRAIN_CELL_SIZE;
+	constexpr int COLS = static_cast<int>(W / CELL);
+	constexpr int ROWS = static_cast<int>(H / CELL);
+
+	TerrainField terrain(W, H, 0u);
+	int compA = -1;
+	int compB = -1;
+	check(findFragmentedTerrain(W, H, terrain, compA, compB),
+		"components: terrain fragments into multiple passable components");
+	if (compB < 0) {
+		return;
+	}
+
+	int idxA = -1;
+	int idxA2 = -1;
+	int idxB = -1;
+	int idxBarrier = -1;
+	const auto& map = terrain.GetTerrainMap();
+	bool labelsOk = true;
+	for (int y = 0; y < ROWS; ++y) {
+		for (int x = 0; x < COLS; ++x) {
+			const int idx = y * COLS + x;
+			const int c = terrain.getComponent(idx);
+			const bool passable = map[y][x] != CellType::WATER &&
+				map[y][x] != CellType::IMPASSABLE;
+			if (passable != (c >= 0)) {
+				labelsOk = false;
+			}
+			if (c == compA && idxA < 0) {
+				idxA = idx;
+			}
+			else if (c == compA && idxA2 < 0) {
+				idxA2 = idx;
+			}
+			else if (c == compB && idxB < 0) {
+				idxB = idx;
+			}
+			else if (c < 0 && idxBarrier < 0) {
+				idxBarrier = idx;
+			}
+		}
+	}
+	check(labelsOk, "components: passable cells labeled, water/rock unlabeled");
+	check(idxA >= 0 && idxA2 >= 0 && idxB >= 0 && idxBarrier >= 0,
+		"components: found cells in both components plus a barrier");
+
+	const auto center = [CELL, COLS](int idx) {
+		return sf::Vector2f(
+			static_cast<float>(idx % COLS) * CELL + CELL * 0.5f,
+			static_cast<float>(idx / COLS) * CELL + CELL * 0.5f);
+	};
+	const sf::Vector2f posA = center(idxA);
+	const sf::Vector2f posB = center(idxB);
+	const sf::Vector2f posW = center(idxBarrier);
+
+	check(terrain.isReachable(posA, posA),
+		"components: same cell reachable");
+	check(idxA2 >= 0 && terrain.isReachable(posA, center(idxA2)),
+		"components: same component reachable across cells");
+	check(!terrain.isReachable(posA, posB),
+		"components: different components unreachable");
+	check(terrain.isReachable(posA, posB) == terrain.isReachable(posB, posA),
+		"components: reachability symmetric");
+	check(!terrain.isReachable(posA, posW) && !terrain.isReachable(posW, posA),
+		"components: barrier cell unreachable both ways");
+	check(terrain.isReachable(posA + sf::Vector2f(W, H), posB + sf::Vector2f(W, H)) ==
+		terrain.isReachable(posA, posB),
+		"components: whole-world offset preserves reachability");
+}
+
+void testReachabilitySensing() {
+	std::cout << "-- Reachability filters sensed targets --\n";
+	namespace cfg = EcosystemConfig;
+	constexpr float W = 800.0f;
+	constexpr float H = 800.0f;
+	constexpr int CELL = cfg::TERRAIN_CELL_SIZE;
+	constexpr int COLS = static_cast<int>(W / CELL);
+
+	TerrainField terrain(W, H, 0u);
+	int compA = -1;
+	int compB = -1;
+	check(findFragmentedTerrain(W, H, terrain, compA, compB),
+		"sensing: found terrain with multiple components");
+	if (compB < 0) {
+		return;
+	}
+
+	int idxA = -1;
+	int idxB = -1;
+	for (int i = 0; i < terrain.getCellCount(); ++i) {
+		const int c = terrain.getComponent(i);
+		if (c == compA && idxA < 0) {
+			idxA = i;
+		}
+		else if (c == compB && idxB < 0) {
+			idxB = i;
+		}
+	}
+	const auto center = [CELL, COLS](int idx) {
+		return sf::Vector2f(
+			static_cast<float>(idx % COLS) * CELL + CELL * 0.5f,
+			static_cast<float>(idx / COLS) * CELL + CELL * 0.5f);
+	};
+	const sf::Vector2f posA = center(idxA);
+	const sf::Vector2f posB = center(idxB);
+
+	// Two plants, both well inside sensing range: one shares the query's
+	// component, the other sits behind the barrier. This mirrors the
+	// predicate senseFood passes to plantGrid.nearest.
+	std::vector<std::unique_ptr<Vegetation>> plants;
+	plants.push_back(std::make_unique<Vegetation>(
+		posA, 100.0f, 100.0f, 0.0f, 0.0f, 1.0f, 0));
+	plants.push_back(std::make_unique<Vegetation>(
+		posB, 100.0f, 100.0f, 0.0f, 0.0f, 1.0f, 0));
+
+	SpatialGrid<Vegetation> grid(W, H, cfg::GRID_CELL_SIZE);
+	grid.rebuildGrid(plants);
+
+	const auto reachableFromA = [&](const Vegetation* v) {
+		return terrain.isReachable(posA, v->getPosition());
+	};
+
+	check(grid.nearest(posA, 5000.0f, reachableFromA) == plants[0].get(),
+		"sensing: unreachable plant across barrier is not returned");
+
+	// With the reachable plant dead, the barrier plant must still be
+	// filtered - nearest returns nullptr rather than falling back to it.
+	plants[0]->consume(1.0e9f);
+	check(grid.nearest(posA, 5000.0f, reachableFromA) == nullptr,
+		"sensing: no reachable target yields nullptr, not the walled-off plant");
+
+	// Control: from the other component the roles reverse.
+	const auto reachableFromB = [&](const Vegetation* v) {
+		return terrain.isReachable(posB, v->getPosition());
+	};
+	check(grid.nearest(posB, 5000.0f, reachableFromB) == plants[1].get(),
+		"sensing: plant reachable from its own component is sensed");
+}
+
 } // namespace
 
 namespace SelfTest {
@@ -499,6 +770,9 @@ int runAll() {
 	testDeterminism();
 	testStatsSane();
 	testAdultAgeGate();
+	testPlantCellCap();
+	testTerrainComponents();
+	testReachabilitySensing();
 	std::cout << "===========================\n";
 	if (g_failures == 0) {
 		std::cout << "SELFTEST PASSED\n";

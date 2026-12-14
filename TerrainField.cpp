@@ -2,6 +2,7 @@
 #include "EcosystemConfig.h"
 
 #include <cmath>
+#include <queue>
 
 namespace {
 // Cell index for a world coordinate. Wraps like the world does, so any
@@ -24,6 +25,7 @@ TerrainField::TerrainField(float worldWidth, float worldHeight, unsigned int see
 	// simulation's shared generator (that would shift every downstream roll).
 	std::mt19937 rng(seed);
 	terrainMap.assign(rows, std::vector<CellType>(cols));
+	componentMap.assign(rows * cols, -1);
 
 	namespace cfg = EcosystemConfig;
 	const float waterCut = cfg::TERRAIN_WATER_FRACTION;
@@ -47,6 +49,39 @@ TerrainField::TerrainField(float worldWidth, float worldHeight, unsigned int see
 			}
 		}
 	}
+	for (size_t i = 0; i < componentMap.size(); ++i) {
+		if (componentMap[i] != -1) {
+			continue;
+		}
+		if (terrainMap[i / cols][i % cols] == CellType::IMPASSABLE ||
+			terrainMap[i / cols][i % cols] == CellType::WATER) {
+			continue;
+		}
+		componentMap[i] = static_cast<int>(i);
+		std::queue<int> queue;
+		queue.push(static_cast<int>(i));
+		while (!queue.empty()) {
+			int current = queue.front();
+			queue.pop();
+			int x = current % cols;
+			int y = current / cols;
+			// Check neighbors
+			for (int dy = -1; dy <= 1; ++dy) {
+				for (int dx = -1; dx <= 1; ++dx) {
+					if (dx == 0 && dy == 0) continue;
+					int nx = (x + dx + cols) % cols;
+					int ny = (y + dy + rows) % rows;
+					int neighbor = ny * cols + nx;
+					if (componentMap[neighbor] == -1 && 
+						terrainMap[ny][nx] != CellType::IMPASSABLE && 
+						terrainMap[ny][nx] != CellType::WATER) {
+						componentMap[neighbor] = static_cast<int>(i);
+						queue.push(neighbor);
+					}
+				}
+			}
+		}
+	}
 }
 
 CellType TerrainField::GetTerrainType(sf::Vector2f position) const {
@@ -55,9 +90,29 @@ CellType TerrainField::GetTerrainType(sf::Vector2f position) const {
 	return terrainMap[y][x];
 }
 
+int TerrainField::getCellIndex(sf::Vector2f position) const {
+	const int x = wrappedCellIndex(position.x, cellSize, cols);
+	const int y = wrappedCellIndex(position.y, cellSize, rows);
+	return y * cols + x;
+}
+
+int TerrainField::getCellCount() const {
+	return cols * rows;
+}
+
 bool TerrainField::isPassable(sf::Vector2f position) const {
 	const CellType type = GetTerrainType(position);
 	return type != CellType::IMPASSABLE && type != CellType::WATER;
+}
+
+int TerrainField::getComponent(int index) const {
+	return componentMap[index];
+}
+
+bool TerrainField::isReachable(sf::Vector2f position, sf::Vector2f target) const {
+	const int ca = getComponent(getCellIndex(position));
+	const int cb = getComponent(getCellIndex(target));
+	return ca != -1 && ca == cb;
 }
 
 float TerrainField::GetEnergyBonus(CellType type) const {

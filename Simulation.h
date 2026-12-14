@@ -35,7 +35,7 @@ public:
     float getTimeScale() const { return timeScale; }
     void togglePause();
     bool isPaused() const { return !isRunning; }
-    EcosystemStats getStats() const;
+    const EcosystemStats& getStats() const;
     void getPositions(std::vector<sf::Vector2f>& predatorPositions, std::vector<sf::Vector2f>& preyPositions) const;
     void getPlantPositions(std::vector<sf::Vector2f>& positions) const;
     void getColors(std::vector<sf::Color>& predatorColors, std::vector<sf::Color>& preyColors) const;

@@ -86,9 +86,6 @@
     <ClCompile Include="Prey.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="EcosystemStats.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="Genome.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

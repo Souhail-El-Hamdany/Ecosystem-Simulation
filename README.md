@@ -61,9 +61,9 @@ surplus energy to spend.
 | `EcosystemConfig` | Header-only namespace of `inline constexpr` tuning constants — all simulation parameters live here. |
 | `EcosystemStats` / `SimSnapshot` | Plain data structs for population counts, births/deaths, average energies, per-trait genome means (`Genome`), and per-trait genome standard deviations (`GenomeTraitStats`). |
 | `Genome` / `GenomeTraitStats` | `Genome` holds an organism's heritable traits; `GenomeTraitStats` holds the population standard deviation of each trait, computed in `Ecosystem::calculateAvgs`. |
-| `DataLogger` | Buffers `SimSnapshot`s and writes `simulation_data.csv` next to the executable on exit, including per-trait mean (`*_speed`, …) and stddev (`*_sd`) columns. |
+| `DataLogger` | Streams `SimSnapshot`s to `simulation_data.csv` next to the executable as they are logged (rows include per-trait mean `*_speed`, … and stddev `*_sd` columns); snapshots are only buffered in memory when no file is open, for `save()` to flush later. |
 | `ScopedTimer` (`chrono_timer.h`) | RAII microsecond timer that prints a per-second breakdown of instrumented `Ecosystem::update` phases to stdout. |
-| `SelfTest` | `--selftest` checks: `SpatialGrid::nearest` vs brute-force toroidal scan, `TerrainField` dimensions/fractions/wrapping/passability/seed determinism, the `adultAge` reproduction gate, two-run determinism, and population/energy sanity bounds. |
+| `SelfTest` | `--selftest` checks: `SpatialGrid::nearest` vs brute-force toroidal scan (including dead-object filtering), `TerrainField` dimensions/fractions/wrapping/passability/seed determinism and no-spawn-on-rock, genome `inherit`/`mutate` trait bounds, the `adultAge` reproduction gate, two-run determinism (stats and positions bit-identical), and population/energy accounting bounds. |
 
 ## Simulation mechanics
 
@@ -182,6 +182,48 @@ Ecosystem.exe --headless --bench --ticks 60000 --seed 10
 path (`update()`) is a real-time accumulator that calls it, so headless runs
 exercise identical logic.
 
+## Development & experimental pipeline
+
+The project is developed as a measure–change–verify loop. Every change is
+gated on the same pipeline before it is considered done:
+
+1. **Correctness gate** — `Ecosystem.exe --selftest` must print
+   `SELFTEST PASSED`. The suite covers the spatial grid against a brute-force
+   toroidal reference, terrain generation and wrap-around behavior, genome
+   inheritance/mutation bounds, the `adultAge` gate, two-run determinism
+   (aggregate stats *and* organism positions bit-identical), and
+   population/energy accounting invariants.
+2. **Determinism check** — two `--headless` runs with the same `--seed` must
+   produce byte-identical CSVs (`fc /b` or `git diff --no-index`). Any
+   nondeterminism is a bug: the shared `std::mt19937` stream is the only
+   source of randomness.
+3. **Performance gate** — `--headless --bench --ticks 60000` reports wall-clock
+   time per tick, and `ScopedTimer` prints the per-phase breakdown to stdout.
+   Release|x64 is the reference configuration (~0.05 ms/tick at moderate
+   population); Debug runs are diagnostic only.
+4. **Experiment sweep** — multi-seed studies are scripted by invoking
+   `--headless --ticks N --seed S --csv out_S.csv` once per seed
+   (`--seed random` draws seeds from `std::random_device`). Typical study
+   shape: fixed tick horizon (e.g. 72000 ticks ≈ 1200 sim-seconds), dozens of
+   seeds, one CSV per run.
+5. **Analysis** — the per-second CSVs (population counts, average energies,
+   per-trait genome means and `*_sd` standard deviations) are plotted
+   externally into the SVG figures shown under *Observations* and diffed
+   against a baseline CSV to quantify behavioral changes.
+6. **A/B binaries** — `Ecosystem_before.exe` and `Ecosystem_after.exe` in the
+   repo root are kept snapshots of the pre- and post-change executables so an
+   experiment can compare old vs. new mechanics on identical seeds without
+   rebuilding either side.
+
+Representative experiment: the stabilization work went through ~7 iterative
+tuning rounds (~20 parameters), then mechanics were added incrementally
+(immigration + mutation → genome genetics → terrain + `adultAge` gating).
+Each step was validated by a 60-seed × 1200 sim-second sweep; older builds
+are reproduced either from the `Ecosystem_before.exe`/`Ecosystem_after.exe`
+snapshots or, for commits predating `--headless`, from a `git worktree` with
+a small seedable-constructor patch and a minimal step-loop harness — see
+*Results summary* for the measured outcome.
+
 ## Performance considerations
 
 The dominant cost in a naive implementation would be the O(n²) "find nearest" search every
@@ -202,8 +244,11 @@ organism performs every tick. This simulation avoids that with:
   cached target pointers held by other organisms remain valid until the next validation pass.
 - **Instrumentation** — `ScopedTimer` wraps each `update()` phase and prints a per-second report
   (`update.total`, `update.rebuildGrids`, `update.preyLoop`, `update.predatorLoop`,
-  `update.reproduce`, `update.cleanup`, and each `sense*`/`handle*`/`reproduce` call) to stdout,
-  making hot spots directly observable at runtime.
+  `update.reproduce`, `update.cleanup`, `plantSpawning`, `spontaneousSpawning`,
+  `calculateAvgs`) to stdout, making hot spots directly observable at runtime.
+  Per-organism timers (`sense*`, `handle*`, `reproduce`) are compiled out unless
+  `ECOSYSTEM_PROFILE` is defined, since they cost several clock reads per entity
+  per tick.
 
 Measured headless throughput (Release|x64, seed 10, 800×800 world, 60 Hz fixed step,
 `--headless --bench`):
@@ -218,10 +263,14 @@ Measured headless throughput (Release|x64, seed 10, 800×800 world, 60 Hz fixed 
 Measured from headless runs of the shipped configuration (`SIMULATION_SEED = 10`,
 800×800 world, 60 Hz fixed timestep, logged once per simulated second):
 
-- **Robust coexistence.** With spontaneous immigration and genome mutation enabled, **55 of 60**
-  random seeds sustained all three populations through a 1200 sim-second run — versus
-  ~5% before these mechanics existed. Extinction is no longer absorbing: crashing
-  populations are slowly restocked by random immigrants.
+- **Extinction is rescuable, not absorbing.** In a 60-seed × 1200 sim-second
+  sweep (seeds 1–60), prey hit zero at some point in ~65% of HEAD runs — yet
+  **53% of all seeds recovered** to a living prey population by the end,
+  thanks to spontaneous immigration. A rebuilt pre-immigration baseline
+  (`4a00981`, see *Development & experimental pipeline*) shows **0% recovery**:
+  once a species hits zero it stays zero. The same sweep finishes with all
+  three trophic levels alive in **52/60 (87%)** of HEAD runs vs 47/60 (78%)
+  for the pre-terrain binary.
 - **Populations saturate the raised caps.** With `PREY_MAX_COUNT = 1500`,
   `PREDATOR_MAX_COUNT = 300`, and `PLANT_MAX_COUNT = 2000`, a 600 sim-second seed-10 run
   finishes with prey ≈ 1500, predators ≈ 297, and plants ≈ 2000 — all three trophic levels
@@ -286,6 +335,63 @@ Notable trajectories (prey / predator mean at t≈1 s → t≈600 s):
 | size | 3.01 → 2.04 | 5.00 → 4.69 | Slight shrinkage; no strong size selection |
 | hunt rate | — | 0.31 → 0.25 | Hunting success drifts down slightly |
 | generation | 0 → 46 | 0 → 5 | ~46 prey / ~5 predator generations elapsed |
+
+Fraction of seeds with all three trophic levels alive over the 1200 sim-second
+sweep (`coexistence.svg`, 60 seeds each):
+
+![Coexistence survival across seeds](coexistence.svg)
+
+### Results summary
+
+Measured on a 60-seed × 1200 sim-second sweep (seeds 1–60,
+`--headless --ticks 72000`). Three builds were compared: the
+pre-stabilization baseline rebuilt from commit `4a00981` (400×400 world,
+pre-immigration/mutation parameters — a *different* ecosystem configuration,
+shown for historical context), the `Ecosystem_before.exe` snapshot
+(post-genetics, pre-terrain), and `Ecosystem_after.exe` / HEAD.
+
+| Metric | `4a00981` baseline* | pre-terrain binary | HEAD |
+|---|---|---|---|
+| Final all-three-alive | 56/60 (93%) | 47/60 (78%) | **52/60 (87%)** |
+| Any species ever hits zero | 7% | 78% | 68% |
+| Zero-then-recovered (prey) | 0% — extinction is permanent | 43% | **53%** |
+| Final predators ≥ 5 | ~90% | 93% | **100%** |
+| Predator floor (10th-pct of run-minimum) | 2 | 4 | **7** |
+| Mean final population (all-alive seeds) | prey 733 / pred 214 / plant 765 | prey 716 / pred 157 / plant 1542 | prey 194 / pred 60 / plant 1878 |
+| Genome trait drift over 600 sim-s | None (clonal populations) | Directional selection on speed, metabolism, detection, fecundity; σ stays > 0 | Same |
+| Throughput (`--bench`, 60k ticks) | ~25 s wall per 1200 sim-s run (Release harness) | — | ~0.052 ms/tick, `update.total` ≈ 37–58 µs/call |
+
+\* The baseline rebuild needed a small local patch (seedable `Ecosystem`
+constructor + a `headless_main.cpp` harness) because `--headless`/`--seed`
+did not exist yet and the RNG was `std::random_device`-seeded; the harness
+and worktree live outside the repo (`../Ecosystem-baseline`). Its higher
+raw survival reflects the smaller 400×400 world and different parameter set —
+the meaningful comparison is the last two columns, which differ only by the
+terrain/`adultAge`/staggered-reproduction change.
+
+### Conclusions
+
+- **Immigration converted extinction from absorbing to rescuable.** Populations
+  still crash — prey hits zero in ~2/3 of runs — but random migrants now
+  restart them (0% → 53% recovery). This, not a perfectly balanced ecology, is
+  what produces the high all-alive rate.
+- **Terrain + `adultAge` gating improved robustness.** Between the two
+  shipped binaries, final all-alive rose 78% → 87%, the predator floor rose
+  (run-minimum p10: 4 → 7; final predators ≥ 5: 93% → 100%), and mean final
+  prey dropped 716 → 194 — stronger top-down control at the same caps.
+- **Energy is the real currency.** Population counts look "healthy" at cap,
+  but average energy hovers near or below reproduction thresholds, so births
+  arrive in pulses and predator fecundity stays low (hunt success ≈ 0.3,
+  70% of catches fail). Abundance masks energetic precarity.
+- **Selection is fast and directional.** With `GENOME_MUTATION_RATE = 0.25`
+  and ~46 prey generations per 600 sim-s, measurable trait drift appears
+  within minutes of sim time — speed and fecundity rise, metabolism and
+  detection range fall. Standing variance persists because mutation
+  continuously replenishes it.
+- **Determinism makes iteration cheap.** Bit-identical replay per seed means
+  every behavioral claim in this README is reproducible with a single CLI
+  invocation, and regressions are caught by diffing CSVs rather than
+  eyeballing the windowed sim.
 
 ## Limitations
 

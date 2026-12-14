@@ -32,9 +32,8 @@ void Simulation::stepFixed() {
     if (simTime - lastLogTime >= 1.0f) {
         lastLogTime = simTime;
         // Per-trait means/stddevs are only consumed by the CSV snapshot;
-        // compute them here (once per sim-second) rather than every tick.
         ecosystem.calculateAvgs();
-        EcosystemStats stats = ecosystem.getStats();
+        const EcosystemStats& stats = ecosystem.getStats();
         int preyCount = stats.preyCount;
         int predatorCount = stats.predatorCount;
         int plantCount = stats.vegetationCount;
@@ -87,7 +86,7 @@ void Simulation::startSim(unsigned int seed, const std::string& csvPath) {
     ecosystem.populate(EcosystemConfig::PREY_COUNT, EcosystemConfig::PREDATOR_COUNT, EcosystemConfig::PLANT_COUNT);
 }
 
-EcosystemStats Simulation::getStats() const {
+const EcosystemStats& Simulation::getStats() const {
     return ecosystem.getStats();
 }
 

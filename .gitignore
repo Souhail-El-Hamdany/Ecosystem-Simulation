@@ -16,3 +16,5 @@ Release/
 *.ilk
 *.dll
 *.lib
+# Experiment outputs
+exp/

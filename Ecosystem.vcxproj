@@ -45,7 +45,6 @@
   <ItemGroup>
     <ClCompile Include="DataLogger.cpp" />
     <ClCompile Include="Ecosystem.cpp" />
-    <ClCompile Include="EcosystemStats.cpp" />
     <ClCompile Include="Genome.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Organism.cpp" />
