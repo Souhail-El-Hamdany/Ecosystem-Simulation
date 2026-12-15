@@ -1,8 +1,14 @@
 #include "Organism.h"
 
-Organism::Organism(sf::Vector2f position, float energy, const Genome& genome, std::mt19937& gen, int sense_interval)
-	: position(position), energy(energy), age(0.0f), genome(genome), movingToFood(false), alive(true),
-	 direction({0.0f, 0.0f}), directionChangeInterval(3.0f), sense_interval(sense_interval), gen(gen) {
+#include <algorithm>
+
+Organism::Organism(sf::Vector2f position, float energy, const Genome& genome, std::mt19937& gen,
+	int sense_interval, const EcosystemConfig::StaminaParams& staminaParams)
+	: position(position), genome(genome), energy(energy), age(0.0f),
+	  stamina(staminaParams.max), resting(false), staminaParams(staminaParams),
+	  movingToFood(false), alive(true),
+	  direction({0.0f, 0.0f}), directionChangeInterval(3.0f), velocity({0.0f, 0.0f}),
+	  sense_interval(sense_interval), gen(gen) {
 }
 
 void Organism::gainEnergy(float amount) {
@@ -30,6 +36,37 @@ void Organism::updateAge(float deltaTime) {
 		if (age >= genome.maxAge) {
 			alive = false;
 		}
+	}
+}
+
+void Organism::updateStamina(float deltaTime, Effort effort) {
+	if (resting) {
+		// Resting ignores the current effort and regenerates until the
+		// resume threshold, then returns to normal drain behavior.
+		stamina = std::min(staminaParams.max, stamina + staminaParams.regen * deltaTime);
+		if (stamina >= staminaParams.max * staminaParams.resumeFraction) {
+			resting = false;
+		}
+		return;
+	}
+
+	float drain = 0.0f;
+	switch (effort) {
+		case Effort::Wander:
+			drain = staminaParams.drainWandering;
+			break;
+		case Effort::TargetFood:
+			drain = staminaParams.drainSearching;
+			break;
+		case Effort::Flee:
+			drain = staminaParams.drainFleeing;
+			break;
+		case Effort::Rest:
+			break;
+	}
+	stamina = std::max(0.0f, stamina - drain * deltaTime);
+	if (stamina <= 0.0f) {
+		resting = true;
 	}
 }
 

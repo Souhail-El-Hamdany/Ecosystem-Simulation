@@ -32,6 +32,7 @@ float squared(float v) {
 
 void accumulateTraitVariance(const Genome& g, const Genome& mean, GenomeTraitStats& var) {
 	var.speed += squared(g.speed - mean.speed);
+	var.acceleration += squared(g.acceleration - mean.acceleration);
 	var.maxAge += squared(static_cast<float>(g.maxAge) - mean.maxAge);
 	var.adultAge += squared(g.adultAge - mean.adultAge);
 	var.metabolismRate += squared(g.metabolismRate - mean.metabolismRate);
@@ -42,6 +43,7 @@ void accumulateTraitVariance(const Genome& g, const Genome& mean, GenomeTraitSta
 	var.feedingRate += squared(g.feedingRate - mean.feedingRate);
 	var.huntingSuccessRate += squared(g.huntingSuccessRate - mean.huntingSuccessRate);
 	var.size += squared(g.size - mean.size);
+	var.threatRange += squared(g.threatRange - mean.threatRange);
 	var.generation += squared(static_cast<float>(g.generation) - mean.generation);
 }
 
@@ -52,6 +54,7 @@ void finalizeTraitStddev(const GenomeTraitStats& var, int count, GenomeTraitStat
 	}
 	const float n = static_cast<float>(count);
 	out.speed = std::sqrt(var.speed / n);
+	out.acceleration = std::sqrt(var.acceleration / n);
 	out.maxAge = std::sqrt(var.maxAge / n);
 	out.adultAge = std::sqrt(var.adultAge / n);
 	out.metabolismRate = std::sqrt(var.metabolismRate / n);
@@ -60,6 +63,7 @@ void finalizeTraitStddev(const GenomeTraitStats& var, int count, GenomeTraitStat
 	out.reproductionRate = std::sqrt(var.reproductionRate / n);
 	out.reproductionThreshold = std::sqrt(var.reproductionThreshold / n);
 	out.feedingRate = std::sqrt(var.feedingRate / n);
+	out.threatRange = std::sqrt(var.threatRange / n);
 	out.huntingSuccessRate = std::sqrt(var.huntingSuccessRate / n);
 	out.size = std::sqrt(var.size / n);
 	out.generation = std::sqrt(var.generation / n);
@@ -136,27 +140,48 @@ void Ecosystem::populate(int preyNum, int predatorNum, int vegetationNum) {
 }
 
 void Ecosystem::moveWithTerrain(Organism& organism, sf::Vector2f direction, float deltaTime) {
-	// organism.move() is position += direction * speed * deltaTime; compute the
-	// destination first so terrain passability can be checked. The lookup is
+	// Velocity persists across ticks: accelerate toward the desired velocity
+	// (direction * top speed) at the genome's constant acceleration rate.
+	const sf::Vector2f desired = direction * organism.getGenome().speed;
+	sf::Vector2f v = organism.getVelocity();
+	sf::Vector2f dv = desired - v;
+	const float maxDv = organism.getGenome().acceleration * deltaTime;
+	const float maxDvSq = maxDv * maxDv;
+	const float dvLenSq = dv.x * dv.x + dv.y * dv.y;
+	if (dvLenSq > maxDvSq) {
+		// sqrt only on frames where the velocity change actually clamps.
+		dv *= maxDv / std::sqrt(dvLenSq);
+	}
+	v += dv;
+
+	// Terrain passability is checked on the integrated delta; the lookup is
 	// toroidal, so destinations past the world edge still resolve to a cell.
-	const float step = organism.getGenome().speed * deltaTime;
 	const sf::Vector2f pos = organism.getPosition();
-	const sf::Vector2f dest = pos + direction * step;
+	const sf::Vector2f delta = v * deltaTime;
+	const sf::Vector2f dest = pos + delta;
+	sf::Vector2f applied(0.0f, 0.0f);
 	if (terrain.isPassable(dest)) {
-		organism.setPosition(dest);
-		return;
+		applied = delta;
 	}
-	// Slide along whichever single axis stays on passable ground.
-	const sf::Vector2f slideX = pos + sf::Vector2f(direction.x * step, 0.0f);
-	if (terrain.isPassable(slideX)) {
-		organism.setPosition(slideX);
-		return;
+	else {
+		// Slide along whichever single axis stays on passable ground.
+		const sf::Vector2f slideX = pos + sf::Vector2f(delta.x, 0.0f);
+		if (terrain.isPassable(slideX)) {
+			applied = sf::Vector2f(delta.x, 0.0f);
+		}
+		else {
+			const sf::Vector2f slideY = pos + sf::Vector2f(0.0f, delta.y);
+			if (terrain.isPassable(slideY)) {
+				applied = sf::Vector2f(0.0f, delta.y);
+			}
+		}
 	}
-	const sf::Vector2f slideY = pos + sf::Vector2f(0.0f, direction.y * step);
-	if (terrain.isPassable(slideY)) {
-		organism.setPosition(slideY);
-	}
+	organism.setPosition(pos + applied);
+	// Velocity reports actual displacement so threat sensing reads truthful
+	// motion (zero when blocked, single-axis when sliding).
+	organism.setVelocity(deltaTime > 0.0f ? applied / deltaTime : sf::Vector2f(0.0f, 0.0f));
 }
+
 
 void Ecosystem::handleBoundaries() {
 	ScopedTimer timer("handleBoundaries");
@@ -214,8 +239,22 @@ void Ecosystem::update(float deltaTime) {
 		}
 		p->updateThreatCooldown();
 		p->updateFoodCooldown();
+		if (p->isResting()) {
+			// Resting organisms skip sensing entirely: no grid queries, no
+			// movement, just stamina regen until the resume threshold.
+			p->updateStamina(deltaTime, Effort::Rest);
+			p->setVelocity(sf::Vector2f(0.0f, 0.0f));
+			p->setMovingToFood(false);
+			continue;
+		}
 		Predator* closestPredator = senseThreat(*p);
 		if (closestPredator) {
+			p->updateStamina(deltaTime, Effort::Flee);
+			if (p->isResting()) {
+				// Exhausted: hold position and regenerate instead of fleeing.
+				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
+				continue;
+			}
 			// Prey runs away from predators
 			sf::Vector2f direction = toroidalDelta(closestPredator->getPosition(), p->getPosition(), width, height);
 			const float fleeLength = std::sqrt(direction.x * direction.x + direction.y * direction.y);
@@ -226,6 +265,7 @@ void Ecosystem::update(float deltaTime) {
 			continue;
 		}
 		Vegetation* closestPlant = senseFood(*p);
+		p->updateStamina(deltaTime, closestPlant ? Effort::TargetFood : Effort::Wander);
 		if (closestPlant) {
 			sf::Vector2f target_pos = closestPlant->getPosition();
 			sf::Vector2f offset = toroidalDelta(p->getPosition(), target_pos, width, height);
@@ -234,25 +274,36 @@ void Ecosystem::update(float deltaTime) {
 				handlePreyVegetationInteraction(*p, *closestPlant);
 				continue;
 			}
-			sf::Vector2f direction = offset;
-			const float length = std::sqrt(distSquared);
-			if (length > 0.0f) {
-				direction /= length;
-			}
-			moveWithTerrain(*p, direction, deltaTime);
-			p->setMovingToFood(true);
-		}
-		else {
-			// No food found, move randomly
-			// TODO: only change direction (randomly) after a specific interval
-			if (p->getDirectionChangeTimer() <= 0.0f) {
-				p->setDirection();
-				p->resetDirectionChangeTimer();
+			if (p->isResting()) {
+				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
+				p->setMovingToFood(false);
 			}
 			else {
-				p->updateDirectionChangeTimer(deltaTime);
+				sf::Vector2f direction = offset;
+				const float length = std::sqrt(distSquared);
+				if (length > 0.0f) {
+					direction /= length;
+				}
+				moveWithTerrain(*p, direction, deltaTime);
+				p->setMovingToFood(true);
 			}
-			moveWithTerrain(*p, p->getDirection(), deltaTime);
+		}
+		else {
+			if (p->isResting()) {
+				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
+			}
+			else {
+				// No food found, move randomly
+				// TODO: only change direction (randomly) after a specific interval
+				if (p->getDirectionChangeTimer() <= 0.0f) {
+					p->setDirection();
+					p->resetDirectionChangeTimer();
+				}
+				else {
+					p->updateDirectionChangeTimer(deltaTime);
+				}
+				moveWithTerrain(*p, p->getDirection(), deltaTime);
+			}
 			p->setMovingToFood(false);
 		}
 
@@ -283,7 +334,14 @@ void Ecosystem::update(float deltaTime) {
 			continue;
 		}
 		p->updateQuarryCooldown();
+		if (p->isResting()) {
+			p->updateStamina(deltaTime, Effort::Rest);
+			p->setVelocity(sf::Vector2f(0.0f, 0.0f));
+			p->setMovingToFood(false);
+			continue;
+		}
 		Prey* closestPrey = senseQuarry(*p);
+		p->updateStamina(deltaTime, closestPrey ? Effort::Flee : Effort::Wander);
 		if (closestPrey) {
 			sf::Vector2f target_pos = closestPrey->getPosition();
 			sf::Vector2f offset = toroidalDelta(p->getPosition(), target_pos, width, height);
@@ -292,24 +350,35 @@ void Ecosystem::update(float deltaTime) {
 				handlePredatorPreyInteraction(*p, *closestPrey);
 				continue;
 			}
-			sf::Vector2f direction = offset;
-			const float length = std::sqrt(distSquared);
-			if (length > 0.0f) {
-				direction /= length;
-			}
-			moveWithTerrain(*p, direction, deltaTime);
-			p->setMovingToFood(true);
-		}
-		else {
-			// No prey found, move randomly
-			if (p->getDirectionChangeTimer() <= 0.0f) {
-				p->setDirection();
-				p->resetDirectionChangeTimer();
+			if (p->isResting()) {
+				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
+				p->setMovingToFood(false);
 			}
 			else {
-				p->updateDirectionChangeTimer(deltaTime);
+				sf::Vector2f direction = offset;
+				const float length = std::sqrt(distSquared);
+				if (length > 0.0f) {
+					direction /= length;
+				}
+				moveWithTerrain(*p, direction, deltaTime);
+				p->setMovingToFood(true);
 			}
-			moveWithTerrain(*p, p->getDirection(), deltaTime);
+		}
+		else {
+			if (p->isResting()) {
+				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
+			}
+			else {
+				// No prey found, move randomly
+				if (p->getDirectionChangeTimer() <= 0.0f) {
+					p->setDirection();
+					p->resetDirectionChangeTimer();
+				}
+				else {
+					p->updateDirectionChangeTimer(deltaTime);
+				}
+				moveWithTerrain(*p, p->getDirection(), deltaTime);
+			}
 			p->setMovingToFood(false);
 		}
 
@@ -409,7 +478,7 @@ Predator* Ecosystem::senseThreat(Prey& prey) {
 			return cached;
 		}
 	}
-	Predator* nearest = predatorGrid.nearest(prey.getPosition(), prey.getGenome().detectionRange,
+	Predator* nearest = predatorGrid.nearest(prey.getPosition(), prey.getGenome().threatRange,
 		[this, &prey](const Predator* p) {
 			return terrain.isReachable(prey.getPosition(), p->getPosition());
 		});
@@ -663,6 +732,7 @@ void Ecosystem::calculateAvgs() {
 		stats.avgPreyEnergy += p->getEnergy();
 		const Genome& genome = p->getGenome();
 		preySum.speed+= genome.speed;
+		preySum.acceleration += genome.acceleration;
 		preySum.maxAge += genome.maxAge;
 		preySum.adultAge += genome.adultAge;
 		preySum.metabolismRate += genome.metabolismRate;
@@ -671,6 +741,7 @@ void Ecosystem::calculateAvgs() {
 		preySum.reproductionRate += genome.reproductionRate;
 		preySum.reproductionThreshold += genome.reproductionThreshold;
 		preySum.feedingRate += genome.feedingRate;
+		preySum.threatRange += genome.threatRange;
 		preySum.generation += genome.generation;
 		preySum.size += genome.size;
 		++preyCount;
@@ -679,6 +750,8 @@ void Ecosystem::calculateAvgs() {
 		stats.avgPredatorEnergy += p->getEnergy();
 		const Genome& genome = p->getGenome();
 		predatorSum.speed+= genome.speed;
+		predatorSum.acceleration += genome.acceleration;
+		predatorSum.threatRange += genome.threatRange;
 		predatorSum.maxAge += genome.maxAge;
 		predatorSum.adultAge += genome.adultAge;
 		predatorSum.metabolismRate += genome.metabolismRate;
@@ -695,6 +768,7 @@ void Ecosystem::calculateAvgs() {
 	if (preyCount > 0) {
 		stats.avgPreyEnergy /= preyCount;
 		stats.avgPreyGenome.speed = preySum.speed / preyCount;
+		stats.avgPreyGenome.acceleration = preySum.acceleration / preyCount;
 		stats.avgPreyGenome.maxAge = static_cast<int>(std::lround(static_cast<float>(preySum.maxAge) / preyCount));
 		stats.avgPreyGenome.adultAge = preySum.adultAge / preyCount;
 		stats.avgPreyGenome.metabolismRate = preySum.metabolismRate / preyCount;
@@ -703,6 +777,7 @@ void Ecosystem::calculateAvgs() {
 		stats.avgPreyGenome.reproductionRate = preySum.reproductionRate / preyCount;
 		stats.avgPreyGenome.reproductionThreshold = preySum.reproductionThreshold / preyCount;
 		stats.avgPreyGenome.feedingRate = preySum.feedingRate / preyCount;
+		stats.avgPreyGenome.threatRange = preySum.threatRange / preyCount;
 		stats.avgPreyGenome.generation = static_cast<int>(std::lround(static_cast<float>(preySum.generation) / preyCount));
 		stats.avgPreyGenome.size = preySum.size / preyCount;
 	}
@@ -712,6 +787,8 @@ void Ecosystem::calculateAvgs() {
 	if (predatorCount > 0) {
 		stats.avgPredatorEnergy /= predatorCount;
 		stats.avgPredatorGenome.speed = predatorSum.speed / predatorCount;
+		stats.avgPredatorGenome.acceleration = predatorSum.acceleration / predatorCount;
+		stats.avgPredatorGenome.threatRange = predatorSum.threatRange / predatorCount;
 		stats.avgPredatorGenome.maxAge = static_cast<int>(std::lround(static_cast<float>(predatorSum.maxAge) / predatorCount));
 		stats.avgPredatorGenome.adultAge = predatorSum.adultAge / predatorCount;
 		stats.avgPredatorGenome.metabolismRate = predatorSum.metabolismRate / predatorCount;

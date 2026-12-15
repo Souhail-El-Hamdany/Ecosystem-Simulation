@@ -25,6 +25,4 @@ public:
 	int getFoodCooldown() const { return foodCooldown; }
 	void setFoodCooldown(int ticks) { foodCooldown = ticks; }
 	void updateFoodCooldown() { if (foodCooldown > 0) --foodCooldown; }
-
-	void move(float deltaTime, sf::Vector2f direction) override;
 };

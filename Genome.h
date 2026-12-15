@@ -7,10 +7,12 @@ struct Genome {
 
     // Physical attributes
     float speed;
+    float acceleration;
     int maxAge;
     float adultAge;
     float metabolismRate;
     float detectionRange;
+    float threatRange; // prey-only: predator detection range (0 for predators)
     float maxEnergy;
     float reproductionRate;
     float reproductionThreshold;

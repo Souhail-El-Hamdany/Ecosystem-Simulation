@@ -7,10 +7,12 @@
 // (maxAge, generation) are preserved.
 struct GenomeTraitStats {
 	float speed = 0.0f;
+	float acceleration = 0.0f;
 	float maxAge = 0.0f;
 	float adultAge = 0.0f;
 	float metabolismRate = 0.0f;
 	float detectionRange = 0.0f;
+	float threatRange = 0.0f;
 	float maxEnergy = 0.0f;
 	float reproductionRate = 0.0f;
 	float reproductionThreshold = 0.0f;

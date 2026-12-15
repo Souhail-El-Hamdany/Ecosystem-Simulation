@@ -31,11 +31,13 @@ namespace EcosystemConfig {
 	inline constexpr float PREY_INIT_ENERGY = 50.0f;
 	inline constexpr float PREY_MAX_ENERGY = 150.0f;
 	inline constexpr float PREY_SPEED = 2.3f;
+	inline constexpr float PREY_ACCELERATION = 6.0f;       // px/s^2; ~0.4s to top speed
 	inline constexpr float PREY_METABOLISM = 0.7f;            // energy/sec
 	inline constexpr float PREY_REPRO_RATE = 0.4f;            // per second, while above threshold
 	inline constexpr float PREY_REPRO_THRESHOLD = 70.0f;
 	inline constexpr float PREY_FEEDING_RATE = 1.0f;
 	inline constexpr float PREY_DETECTION_RANGE = 70.0f;
+	inline constexpr float PREY_THREAT_RANGE = 120.0f;        // predator sense range for fleeing
 	inline constexpr float PREY_CHILD_ENERGY = 15.0f;        // energy newborn prey start with
 	inline constexpr float PREY_MAX_COUNT = 1500;             // carrying capacity
 	inline constexpr float PREY_SPAWN_RADIUS = 20.0f;        // max offset from parent
@@ -45,6 +47,7 @@ namespace EcosystemConfig {
 	inline constexpr float PREDATOR_INIT_ENERGY = 140.0f;
 	inline constexpr float PREDATOR_MAX_ENERGY = 300.0f;
 	inline constexpr float PREDATOR_SPEED = 4.5f;
+	inline constexpr float PREDATOR_ACCELERATION = 11.0f;    // px/s^2; ~0.4s to top speed
 	inline constexpr float PREDATOR_METABOLISM = 0.6f;        // energy/sec
 	inline constexpr float PREDATOR_DETECTION_RANGE = 50.0f;
 	inline constexpr float PREDATOR_HUNTING_SUCCESS = 0.3f;   // chance a catch succeeds
@@ -65,6 +68,22 @@ namespace EcosystemConfig {
 	inline constexpr float SPAWN_PREDATOR_RATE = 0.02f;      // expected predators/sec
 	
 
+	// ---- Stamina / effort ----
+	// Organisms burn stamina per second based on what they're doing
+	// (Effort enum in Organism.h): fleeing/pursuit drains most, traveling
+	// to food less, wandering least. At zero stamina the organism rests:
+	// it stops moving and regenerates until RESUME_FRACTION of max.
+	struct StaminaParams {
+		float max;              // stamina capacity
+		float drainWandering;   // per second while wandering
+		float drainSearching;   // per second while moving to food/quarry-adjacent seek
+		float drainFleeing;     // per second while fleeing (prey) or chasing (predator)
+		float regen;            // per second while resting
+		float resumeFraction;   // resume moving at this fraction of max
+	};
+	inline constexpr StaminaParams PREY_STAMINA{ 500.0f, 1.0f, 5.0f, 18.0f, 12.0f, 0.4f };
+	inline constexpr StaminaParams PREDATOR_STAMINA{ 1000.0f, 2.0f, 8.0f, 25.0f, 10.0f, 0.4f };
+
 	// ---- Spatial grid ----
 	inline constexpr float GRID_CELL_SIZE = 100.0f;        // spatial hash cell edge length
 
@@ -83,6 +102,9 @@ namespace EcosystemConfig {
 	inline constexpr float GENOME_MAX_SPEED = 15.0f;
 	inline constexpr float GENOME_MIN_SPEED = 0.2f;
 
+	inline constexpr float GENOME_MAX_ACCELERATION = 30.0f;
+	inline constexpr float GENOME_MIN_ACCELERATION = 0.5f;
+
 	inline constexpr float GENOME_MAX_MAX_ENERGY = 2000.0f;
 	inline constexpr float GENOME_MIN_MAX_ENERGY = 5.0f;
 
@@ -91,6 +113,9 @@ namespace EcosystemConfig {
 
 	inline constexpr float GENOME_MAX_DETECTION_RANGE = 500.0f;
 	inline constexpr float GENOME_MIN_DETECTION_RANGE = 5.0f;
+
+	inline constexpr float GENOME_MAX_THREAT_RANGE = 500.0f;
+	inline constexpr float GENOME_MIN_THREAT_RANGE = 5.0f;
 
 	inline constexpr float GENOME_MAX_FEEDING_RATE = 5.0f;
 	inline constexpr float GENOME_MIN_FEEDING_RATE = 0.1f;

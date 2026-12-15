@@ -17,5 +17,4 @@ public:
 	int getQuarryCooldown() const { return quarryCooldown; }
 	void setQuarryCooldown(int ticks) { quarryCooldown = ticks; }
 	void updateQuarryCooldown() { if (quarryCooldown > 0) --quarryCooldown; }
-	void move(float deltaTime, sf::Vector2f direction) override;
 };

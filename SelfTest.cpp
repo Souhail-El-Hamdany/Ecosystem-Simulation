@@ -187,6 +187,7 @@ void testSpatialGrid() {
 Genome makeTestGenome(float offset) {
 	Genome genome;
 	genome.speed = 2.0f + offset;
+	genome.acceleration = 4.0f + offset * 2.0f;
 	genome.maxAge = 300 + static_cast<int>(offset);
 	genome.adultAge = 50.0f + offset;
 	genome.metabolismRate = 0.5f + offset * 0.1f;
@@ -195,6 +196,7 @@ Genome makeTestGenome(float offset) {
 	genome.reproductionRate = 0.2f + offset * 0.05f;
 	genome.reproductionThreshold = 60.0f + offset * 15.0f;
 	genome.feedingRate = 0.8f + offset * 0.1f;
+	genome.threatRange = 30.0f + offset * 5.0f;
 	genome.huntingSuccessRate = 0.2f + offset * 0.1f;
 	genome.size = 4.0f + offset * 0.5f;
 	genome.color = sf::Color(
@@ -208,6 +210,7 @@ Genome makeTestGenome(float offset) {
 std::vector<float> genomeTraits(const Genome& genome) {
 	return {
 		genome.speed,
+		genome.acceleration,
 		static_cast<float>(genome.maxAge),
 		static_cast<float>(genome.adultAge),
 		genome.metabolismRate,
@@ -216,6 +219,7 @@ std::vector<float> genomeTraits(const Genome& genome) {
 		genome.reproductionRate,
 		genome.reproductionThreshold,
 		genome.feedingRate,
+		genome.threatRange,
 		genome.huntingSuccessRate,
 		genome.size
 	};
@@ -387,6 +391,7 @@ void testMutation() {
 		const std::vector<float> childTraits = genomeTraits(child);
 		boundsOk = boundsOk &&
 			child.speed >= cfg::GENOME_MIN_SPEED && child.speed <= cfg::GENOME_MAX_SPEED &&
+			child.acceleration >= cfg::GENOME_MIN_ACCELERATION && child.acceleration <= cfg::GENOME_MAX_ACCELERATION &&
 			child.maxAge >= 1 && child.maxAge <= static_cast<int>(cfg::MAX_AGE) &&
 			child.adultAge >= 1.0f && child.adultAge <= static_cast<float>(cfg::MAX_AGE) &&
 			child.adultAge <= static_cast<float>(child.maxAge) &&
@@ -396,6 +401,7 @@ void testMutation() {
 			child.reproductionRate >= cfg::GENOME_MIN_REPRODUCTION_RATE && child.reproductionRate <= cfg::GENOME_MAX_REPRODUCTION_RATE &&
 			child.reproductionThreshold >= 1.0f && child.reproductionThreshold <= child.maxEnergy &&
 			child.feedingRate >= cfg::GENOME_MIN_FEEDING_RATE && child.feedingRate <= cfg::GENOME_MAX_FEEDING_RATE &&
+			child.threatRange >= cfg::GENOME_MIN_THREAT_RANGE && child.threatRange <= cfg::GENOME_MAX_THREAT_RANGE &&
 			child.huntingSuccessRate >= cfg::GENOME_MIN_HUNTING_SUCCESS_RATE && child.huntingSuccessRate <= cfg::GENOME_MAX_HUNTING_SUCCESS_RATE &&
 			child.size >= cfg::GENOME_MIN_SIZE && child.size <= cfg::GENOME_MAX_SIZE &&
 			child.color.a == parent.color.a;

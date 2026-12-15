@@ -32,13 +32,22 @@ surplus energy to spend.
   appear spontaneously at random positions ("seeds" / migrants), capped by each species'
   carrying capacity. This prevents absorbing extinctions and rescues crashing populations.
 - **Genome inheritance & mutation** — every organism carries a `Genome` of heritable traits
-  (speed, max/adult age, metabolism, detection range, energy budget, reproduction parameters,
-  feeding rate, body size, color, generation). Offspring inherit a mutated copy of the parent's genome:
+  (speed, acceleration, max/adult age, metabolism, detection range, prey-only threat
+  range, energy budget, reproduction parameters, feeding rate, body size, color,
+  generation). Offspring inherit a mutated copy of the parent's genome:
   each trait mutates with probability `GENOME_MUTATION_RATE` via a Gaussian perturbation
   (`GENOME_MUTATION_SIGMA` × trait magnitude) clamped to configured min/max bounds.
   Appearance (color, size) is rendered from the genome, so populations visibly diversify.
-- **Evasion** — prey continuously sense the nearest predator and flee directly away from it,
-  taking priority over all other behavior (including feeding).
+- **Inertial movement** — organisms have momentum: velocity persists across ticks and
+  accelerates toward the desired heading (`direction × speed`) at the genome's
+  `acceleration` trait, so neither prey nor predators can pivot instantly.
+- **Stamina & effort** — every organism carries a stamina budget drained by what it is
+  doing: fleeing (prey) or chasing (predator) burns the most, traveling to food less,
+  wandering least. At zero stamina the organism stops moving and regenerates until a
+  resume threshold, making burst behavior unsustainable and creating stop-go rhythm.
+- **Evasion** — prey sense predators out to their `threatRange` genome trait (distinct
+  from `detectionRange`, which covers food) and flee directly away, taking priority
+  over all other behavior (including feeding).
 - **Spatial partitioning** — three `SpatialGrid` instances (plants, prey, predators) partition
   the world into cells so "nearest within range" queries only scan a small neighborhood instead
   of every object in the world.
@@ -50,7 +59,7 @@ surplus energy to spend.
 | Class | Responsibility |
 |---|---|
 | `Ecosystem` | Owns all populations and the three spatial grids; runs the per-tick update pipeline (sense → move → reproduce → clean up → spawn plants → wrap boundaries) and computes aggregate stats. |
-| `Organism` | Abstract base for mobile organisms: position, energy, age, a `Genome` of heritable traits, random-walk direction, and energy gain/consume helpers. |
+| `Organism` | Base for mobile organisms: position, energy, age, a `Genome` of heritable traits, actual `velocity` (px/s) integrated under constant `acceleration`, stamina/`Effort` state with rest-and-regenerate, random-walk direction, and energy gain/consume helpers. |
 | `Prey` | `Organism` subclass that caches a threat pointer and a food pointer plus per-tick cooldowns so it does not re-query the grids every frame. |
 | `Predator` | `Organism` subclass that caches a quarry pointer and adds a hunting success probability. |
 | `Vegetation` | Stationary "plant" object with its own energy budget, regeneration rate, age, and a reproduction phase slot that staggers budding across ticks. Not an `Organism` — it cannot move or metabolize. |
@@ -70,14 +79,29 @@ surplus energy to spend.
 - **Energy** — every organism spends `metabolismRate × deltaTime` energy per tick and dies
   when energy reaches zero or age exceeds its genome `maxAge` trait (bounded by `MAX_AGE`).
   `gainEnergy` clamps at `maxEnergy`; `consumeEnergy` kills the organism at zero.
-- **Movement** — organisms move at a fixed pixel speed along a direction. When no target is
-  sensed they pick a new random direction every ~3 s. Every step is checked against the
-  terrain: if the destination is water or impassable rock the organism slides along whichever
-  single axis stays on passable ground, and stays in place if neither does. All steering uses
-  *toroidal* deltas, so targets and proximity behave correctly across the wrap-around world
-  edges (terrain lookups wrap the same way).
+- **Movement** — `moveWithTerrain` integrates motion in two steps. First, velocity
+  accelerates toward the desired velocity (`direction × genome.speed`) at the genome's
+  constant `acceleration` trait — velocity persists across ticks, so organisms cannot
+  change direction or speed instantly. Second, the resulting displacement is checked
+  against the terrain: if the destination is water or impassable rock the organism
+  slides along whichever single axis stays on passable ground, and stays in place if
+  neither does. Reported `velocity` is the *actual* displacement per tick (zero when
+  blocked, single-axis when sliding), which is what predator sensing reads. All
+  steering uses *toroidal* deltas, so targets and proximity behave correctly across
+  the wrap-around world edges (terrain lookups wrap the same way).
+- **Stamina** — each tick an organism reports an `Effort` tier to `updateStamina`:
+  `Flee` for prey under threat and predators on a chase, `TargetFood` for prey
+  traveling to a plant, `Wander` for random movement. Each tier drains stamina at its
+  configured per-second rate (`StaminaParams` in `EcosystemConfig`, per species).
+  When stamina reaches zero the organism enters `resting`: it skips sensing and
+  movement entirely, regenerates at `regen` per second, and resumes once stamina
+  climbs back to `resumeFraction` of max. Resting organisms still metabolize and
+  age — and are trivially catchable.
 - **Detection** — `senseThreat` / `senseFood` / `senseQuarry` query the spatial grids for the
-  nearest object within `detectionRange`. Results are cached on the organism and only re-queried
+  nearest object within range. Prey use two distinct genome traits: `threatRange` for
+  predator sensing (flee trigger) and `detectionRange` for plant sensing, so a prey can
+  smell food before it spots danger (or vice versa). Predator quarry sensing uses
+  `detectionRange`. Results are cached on the organism and only re-queried
   on a per-organism interval drawn uniformly from `SENSE_INTERVAL_TICKS..SENSE_INTERVAL_MAX_TICKS`
   (4–8), or immediately if the cached target dies or becomes invalid. Each organism also starts
   with a random cooldown phase, so the population's grid queries are spread across ticks
@@ -119,14 +143,17 @@ multiplied by `deltaTime`; distances are pixels, energies are abstract units.
 |---|---|---|
 | `PREY_COUNT` / `PREDATOR_COUNT` / `PLANT_COUNT` | 200 / 50 / 300 | Initial population sizes |
 | `PREY_INIT_ENERGY` / `PREY_MAX_ENERGY` | 50 / 150 | Starting and cap energy |
-| `PREY_SPEED` | 2.3 px/tick-unit | Movement speed |
+| `PREY_SPEED` | 2.3 px/tick-unit | Desired top speed |
+| `PREY_ACCELERATION` | 6.0 px/s² | Rate velocity approaches desired (genome trait, jittered) |
+| `PREY_THREAT_RANGE` | 120 px | Predator sensing range that triggers flight (genome trait) |
 | `PREY_METABOLISM` | 0.7 /s | Energy burn rate |
 | `PREY_REPRO_RATE` / `PREY_REPRO_THRESHOLD` | 0.4 /s / 70 | Reproduction probability rate and required energy |
 | `PREY_FEEDING_RATE` | 1.0 | Fraction of plant energy gained per bite |
 | `PREY_DETECTION_RANGE` | 70 px | Plant and predator sensing range |
 | `PREY_CHILD_ENERGY` / `PREY_SPAWN_RADIUS` / `PREY_MAX_COUNT` | 15 / 20 px / 1500 | Offspring energy, spawn spread, carrying capacity |
 | `PREDATOR_INIT_ENERGY` / `PREDATOR_MAX_ENERGY` | 140 / 300 | Starting and cap energy |
-| `PREDATOR_SPEED` | 4.5 | Faster than prey |
+| `PREDATOR_SPEED` | 4.5 | Desired top speed (faster than prey) |
+| `PREDATOR_ACCELERATION` | 11.0 px/s² | Rate velocity approaches desired (genome trait) |
 | `PREDATOR_METABOLISM` | 0.6 /s | Lower burn rate than prey |
 | `PREDATOR_REPRO_RATE` / `PREDATOR_REPRO_THRESHOLD` | 0.08 /s / 120 | Reproduction probability rate and required energy |
 | `PREDATOR_DETECTION_RANGE` | 50 px | Prey sensing range |
@@ -152,7 +179,8 @@ multiplied by `deltaTime`; distances are pixels, energies are abstract units.
 | `GENOME_MUTATION_RATE` | 0.25 | Per-trait mutation probability at reproduction |
 | `GENOME_MUTATION_SIGMA` | 0.1 | Gaussian mutation width (× trait magnitude) |
 | `GENOME_SPAWN_JITTER` | 0.5 | Color jitter for initial/migrant genomes |
-| `GENOME_MIN/MAX_*` | see `EcosystemConfig.h` | Clamp bounds for speed, maxEnergy, metabolism, detectionRange, feedingRate, size, huntingSuccessRate, reproductionRate |
+| `GENOME_MIN/MAX_*` | see `EcosystemConfig.h` | Clamp bounds for speed, acceleration, maxEnergy, metabolism, detectionRange, threatRange, feedingRate, size, huntingSuccessRate, reproductionRate |
+| `PREY_STAMINA` / `PREDATOR_STAMINA` | see `EcosystemConfig.h` | `StaminaParams` per species: `max`, `drainWandering`/`drainSearching`/`drainFleeing` (per second by effort tier), `regen` (per second while resting), `resumeFraction` |
 
 Keyboard controls: **Space** pause, **Up/Down** time scale ±0.5, **R** restart with the
 same seed, **N** restart with a new random seed, **Esc** quit. `--seed`/`--seed random`
@@ -234,7 +262,8 @@ organism performs every tick. This simulation avoids that with:
   O(local density). The world is 800×800, so there are only 8×8 cells per grid.
 - **Cached sensing** — each organism stores its last target and only re-queries the grid on its
   own randomized interval (4–8 ticks, with staggered initial phases) or when the cached target
-  dies, cutting grid queries by ~6× on average without synchronized bursts.
+  dies, cutting grid queries by ~6× on average without synchronized bursts. Resting organisms
+  skip sensing entirely — stamina exhaustion is also a (small) computational saving.
 - **Grid rebuild timing** — `plantGrid` and `predatorGrid` are rebuilt once before the prey loop;
   `preyGrid` is rebuilt once after prey have moved, so predators always sense post-move prey
   positions. Newborns appear in the grids one frame later, which is an accepted approximation.
@@ -251,12 +280,13 @@ organism performs every tick. This simulation avoids that with:
   per tick.
 
 Measured headless throughput (Release|x64, seed 10, 800×800 world, 60 Hz fixed step,
-`--headless --bench`):
+`--headless --bench`, current build with inertial movement + stamina):
 
-- **6000 ticks / 100 sim-s**: 0.81 s wall ⇒ ~0.135 ms/tick (~7400 ticks/s, ~123× real time).
-- **60000 ticks / 1000 sim-s**: 3.10 s wall ⇒ ~0.052 ms/tick; `update.total` ≈ 37–58 µs/call
-  depending on population size (prey loop dominates at ~19–35 µs, sensing ~0.05–0.09 µs/call).
-- Debug|x64 is roughly 15–30× slower (~0.9–1.8 ms/tick) — use Release for long runs.
+- **60000 ticks / 1000 sim-s**: 17.6 s wall ⇒ ~0.29 ms/tick, finishing at
+  prey 376 / predators 111 / plants 2000. Throughput is strongly
+  population-dependent: the same run shape at prey cap (1500) measured
+  ~0.55 ms/tick, roughly 3× slower — `update.preyLoop` sensing dominates.
+- Debug|x64 is roughly 15–30× slower — use Release for long runs.
 
 ## Observations
 
@@ -369,6 +399,48 @@ raw survival reflects the smaller 400×400 world and different parameter set —
 the meaningful comparison is the last two columns, which differ only by the
 terrain/`adultAge`/staggered-reproduction change.
 
+### Reevaluation — inertia, stamina & threat sensing
+
+The movement model changed substantially since the sweep above: organisms now have
+momentum (`velocity` integrates toward `direction × speed` at the genome's
+`acceleration` trait instead of teleporting each tick), prey sense predators out to a
+dedicated `threatRange` trait (120 px vs 70 px food range), and both species carry a
+stamina budget that forces rest cycles after sustained burst effort. A fresh
+24-seed × 1200 sim-second sweep (seeds 1–24, `--headless --ticks 72000`) against the
+previous HEAD configuration:
+
+| Metric | Previous HEAD (60 seeds) | Current build (24 seeds) |
+|---|---|---|
+| Final all-three-alive | 52/60 (87%) | **24/24 (100%)** — but several finish near-extinct (prey = 2 on two seeds, predators = 3 on one) |
+| Any species ever hits zero | 68% | **29%** (7/24: six prey crashes, one total plant wipeout on seed 1) |
+| Zero-then-recovered (prey) | 53% | 25% — every zero recovered via immigration |
+| Final predators ≥ 5 | 100% | 23/24 (96%) — outcomes are bimodal: 7/24 hit the 300 cap, the rest crash to 3–89 |
+| Mean final population | prey 194 / pred 60 / plant 1878 | prey ~672 / pred ~104 / plant ~1854 |
+| Stamina rest cycles | n/a | Rare at shipped values (`PREY_STAMINA.max = 500`, `PREDATOR_STAMINA.max = 1000` — ~28 s / ~40 s of continuous burst before exhaustion); the mechanic is a safety valve, not a dominant constraint |
+
+What changed ecologically:
+
+- **Fewer outright crashes, more near-misses.** The zero-count rate dropped
+  68% → 29%, but endings are more polarized: populations either sit at a cap
+  or linger at single digits. Inertia makes pursuit less lethal (predators
+  can't pivot onto fleeing prey) while `threatRange` > `detectionRange` makes
+  prey bolt earlier — together they soften top-down control enough that prey
+  frequently recover to cap, but predators starve in the crashes.
+- **Predator dynamics are boom–bust.** Seven of 24 seeds finish with
+  predators pinned at `PREDATOR_MAX_COUNT = 300`; the rest end in single
+  digits. Successful predator lineages explode; failed ones persist only via
+  immigration.
+- **Vegetation is not immune.** Seed 1's plant population hit absolute zero
+  mid-run and recovered to only 36 by t = 1200 s — the slowest rescue of any
+  species (`SPAWN_PLANT_RATE = 0.05`/s). Worth watching if plant crashes
+  become common.
+- **Selection now acts on movement traits.** Over 1200 sim-s (seed 3):
+  prey `acceleration` 6.0 → 8.0 and `threatRange` 120 → 83 — prey evolve
+  *shorter* threat sense, consistent with fleeing less (and thus spending
+  less stamina/energy). Predator `acceleration` 10.7 → 12.3, speed 4.6 → 5.4.
+  Both new traits mutate, inherit, and stay inside their `GENOME_MIN/MAX`
+  bounds (`--selftest` covers this).
+
 ### Conclusions
 
 - **Immigration converted extinction from absorbing to rescuable.** Populations
@@ -401,9 +473,11 @@ terrain/`adultAge`/staggered-reproduction change.
   reproduction placement, and plant budding rate only — it does not change metabolism,
   detection, or predation.
 - **Instant, omniscient-ish sensing** — detection is a hard radius check with no occlusion,
-  line-of-sight, or sensor noise; prey also see predators at the same range they see plants.
-- **Evasion is purely reactive** — prey flee directly away from the nearest predator and do not
-  anticipate, herd, or use cover (terrain only blocks movement; it is not used for stealth).
+  line-of-sight, or sensor noise; prey use a separate `threatRange` trait for predators but
+  both ranges are still perfect circles.
+- **Evasion is purely reactive** — prey flee directly away from the nearest predator's
+  position (no lead prediction, herding, or cover-seeking); terrain only blocks movement
+  and is not used for stealth.
 - **No physical interaction** — organisms pass through each other; "catching" is purely a
   distance² ≤ 1 check, and there is no collision or body size.
 - **Single-parent reproduction** — `Genome::inherit` (two-parent crossover) exists and is
