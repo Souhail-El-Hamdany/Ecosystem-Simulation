@@ -239,73 +239,7 @@ void Ecosystem::update(float deltaTime) {
 		}
 		p->updateThreatCooldown();
 		p->updateFoodCooldown();
-		if (p->isResting()) {
-			// Resting organisms skip sensing entirely: no grid queries, no
-			// movement, just stamina regen until the resume threshold.
-			p->updateStamina(deltaTime, Effort::Rest);
-			p->setVelocity(sf::Vector2f(0.0f, 0.0f));
-			p->setMovingToFood(false);
-			continue;
-		}
-		Predator* closestPredator = senseThreat(*p);
-		if (closestPredator) {
-			p->updateStamina(deltaTime, Effort::Flee);
-			if (p->isResting()) {
-				// Exhausted: hold position and regenerate instead of fleeing.
-				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
-				continue;
-			}
-			// Prey runs away from predators
-			sf::Vector2f direction = toroidalDelta(closestPredator->getPosition(), p->getPosition(), width, height);
-			const float fleeLength = std::sqrt(direction.x * direction.x + direction.y * direction.y);
-			if (fleeLength > 0.0f) {
-				direction /= fleeLength;
-			}
-			moveWithTerrain(*p, direction, deltaTime);
-			continue;
-		}
-		Vegetation* closestPlant = senseFood(*p);
-		p->updateStamina(deltaTime, closestPlant ? Effort::TargetFood : Effort::Wander);
-		if (closestPlant) {
-			sf::Vector2f target_pos = closestPlant->getPosition();
-			sf::Vector2f offset = toroidalDelta(p->getPosition(), target_pos, width, height);
-			const float distSquared = offset.x * offset.x + offset.y * offset.y;
-			if (distSquared <= 1.0f) {
-				handlePreyVegetationInteraction(*p, *closestPlant);
-				continue;
-			}
-			if (p->isResting()) {
-				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
-				p->setMovingToFood(false);
-			}
-			else {
-				sf::Vector2f direction = offset;
-				const float length = std::sqrt(distSquared);
-				if (length > 0.0f) {
-					direction /= length;
-				}
-				moveWithTerrain(*p, direction, deltaTime);
-				p->setMovingToFood(true);
-			}
-		}
-		else {
-			if (p->isResting()) {
-				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
-			}
-			else {
-				// No food found, move randomly
-				// TODO: only change direction (randomly) after a specific interval
-				if (p->getDirectionChangeTimer() <= 0.0f) {
-					p->setDirection();
-					p->resetDirectionChangeTimer();
-				}
-				else {
-					p->updateDirectionChangeTimer(deltaTime);
-				}
-				moveWithTerrain(*p, p->getDirection(), deltaTime);
-			}
-			p->setMovingToFood(false);
-		}
+		updatePreyBehavior(*p, deltaTime);
 
 		if (p->getAge() >= genome.adultAge && p->getEnergy() > genome.reproductionThreshold) {
 			if (unitDist(gen) < genome.reproductionRate * deltaTime) {
@@ -334,53 +268,7 @@ void Ecosystem::update(float deltaTime) {
 			continue;
 		}
 		p->updateQuarryCooldown();
-		if (p->isResting()) {
-			p->updateStamina(deltaTime, Effort::Rest);
-			p->setVelocity(sf::Vector2f(0.0f, 0.0f));
-			p->setMovingToFood(false);
-			continue;
-		}
-		Prey* closestPrey = senseQuarry(*p);
-		p->updateStamina(deltaTime, closestPrey ? Effort::Flee : Effort::Wander);
-		if (closestPrey) {
-			sf::Vector2f target_pos = closestPrey->getPosition();
-			sf::Vector2f offset = toroidalDelta(p->getPosition(), target_pos, width, height);
-			const float distSquared = offset.x * offset.x + offset.y * offset.y;
-			if (distSquared <= 1.0f) {
-				handlePredatorPreyInteraction(*p, *closestPrey);
-				continue;
-			}
-			if (p->isResting()) {
-				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
-				p->setMovingToFood(false);
-			}
-			else {
-				sf::Vector2f direction = offset;
-				const float length = std::sqrt(distSquared);
-				if (length > 0.0f) {
-					direction /= length;
-				}
-				moveWithTerrain(*p, direction, deltaTime);
-				p->setMovingToFood(true);
-			}
-		}
-		else {
-			if (p->isResting()) {
-				p->setVelocity(sf::Vector2f(0.0f, 0.0f));
-			}
-			else {
-				// No prey found, move randomly
-				if (p->getDirectionChangeTimer() <= 0.0f) {
-					p->setDirection();
-					p->resetDirectionChangeTimer();
-				}
-				else {
-					p->updateDirectionChangeTimer(deltaTime);
-				}
-				moveWithTerrain(*p, p->getDirection(), deltaTime);
-			}
-			p->setMovingToFood(false);
-		}
+		updatePredatorBehavior(*p, deltaTime);
 
 		if (p->getAge() >= genome.adultAge && p->getEnergy() > genome.reproductionThreshold) {
 			if (unitDist(gen) < genome.reproductionRate * deltaTime) {
@@ -466,6 +354,126 @@ void Ecosystem::update(float deltaTime) {
 	spontaneousSpawning(deltaTime);
 	handleBoundaries();
 	stats.vegetationCount = static_cast<int>(plants.size());
+}
+
+void Ecosystem::updatePreyBehavior(Prey& p, float deltaTime) {
+	if (p.isResting()) {
+		// Resting organisms skip sensing entirely: no grid queries, no
+		// movement, just stamina regen until the resume threshold.
+		p.updateStamina(deltaTime, Effort::Rest);
+		p.setVelocity(sf::Vector2f(0.0f, 0.0f));
+		p.setMovingToFood(false);
+		return;
+	}
+	Predator* closestPredator = senseThreat(p);
+	if (closestPredator) {
+		p.updateStamina(deltaTime, Effort::Flee);
+		if (p.isResting()) {
+			// Exhausted: hold position and regenerate instead of fleeing.
+			p.setVelocity(sf::Vector2f(0.0f, 0.0f));
+			return;
+		}
+		// Prey runs away from predators
+		sf::Vector2f direction = toroidalDelta(closestPredator->getPosition(), p.getPosition(), width, height);
+		const float fleeLength = std::sqrt(direction.x * direction.x + direction.y * direction.y);
+		if (fleeLength > 0.0f) {
+			direction /= fleeLength;
+		}
+		moveWithTerrain(p, direction, deltaTime);
+		return;
+	}
+	Vegetation* closestPlant = senseFood(p);
+	p.updateStamina(deltaTime, closestPlant ? Effort::TargetFood : Effort::Wander);
+	if (closestPlant) {
+		sf::Vector2f target_pos = closestPlant->getPosition();
+		sf::Vector2f offset = toroidalDelta(p.getPosition(), target_pos, width, height);
+		const float distSquared = offset.x * offset.x + offset.y * offset.y;
+		if (distSquared <= 1.0f) {
+			handlePreyVegetationInteraction(p, *closestPlant);
+			return;
+		}
+		if (p.isResting()) {
+			p.setVelocity(sf::Vector2f(0.0f, 0.0f));
+			p.setMovingToFood(false);
+		}
+		else {
+			sf::Vector2f direction = offset;
+			const float length = std::sqrt(distSquared);
+			if (length > 0.0f) {
+				direction /= length;
+			}
+			moveWithTerrain(p, direction, deltaTime);
+			p.setMovingToFood(true);
+		}
+	}
+	else {
+		if (p.isResting()) {
+			p.setVelocity(sf::Vector2f(0.0f, 0.0f));
+		}
+		else {
+			// No food found, move randomly
+			// TODO: only change direction (randomly) after a specific interval
+			if (p.getDirectionChangeTimer() <= 0.0f) {
+				p.setDirection();
+				p.resetDirectionChangeTimer();
+			}
+			else {
+				p.updateDirectionChangeTimer(deltaTime);
+			}
+			moveWithTerrain(p, p.getDirection(), deltaTime);
+		}
+		p.setMovingToFood(false);
+	}
+}
+
+void Ecosystem::updatePredatorBehavior(Predator& p, float deltaTime) {
+	if (p.isResting()) {
+		p.updateStamina(deltaTime, Effort::Rest);
+		p.setVelocity(sf::Vector2f(0.0f, 0.0f));
+		p.setMovingToFood(false);
+		return;
+	}
+	Prey* closestPrey = senseQuarry(p);
+	p.updateStamina(deltaTime, closestPrey ? Effort::Flee : Effort::Wander);
+	if (closestPrey) {
+		sf::Vector2f target_pos = closestPrey->getPosition();
+		sf::Vector2f offset = toroidalDelta(p.getPosition(), target_pos, width, height);
+		const float distSquared = offset.x * offset.x + offset.y * offset.y;
+		if (distSquared <= 1.0f) {
+			handlePredatorPreyInteraction(p, *closestPrey);
+			return;
+		}
+		if (p.isResting()) {
+			p.setVelocity(sf::Vector2f(0.0f, 0.0f));
+			p.setMovingToFood(false);
+		}
+		else {
+			sf::Vector2f direction = offset;
+			const float length = std::sqrt(distSquared);
+			if (length > 0.0f) {
+				direction /= length;
+			}
+			moveWithTerrain(p, direction, deltaTime);
+			p.setMovingToFood(true);
+		}
+	}
+	else {
+		if (p.isResting()) {
+			p.setVelocity(sf::Vector2f(0.0f, 0.0f));
+		}
+		else {
+			// No prey found, move randomly
+			if (p.getDirectionChangeTimer() <= 0.0f) {
+				p.setDirection();
+				p.resetDirectionChangeTimer();
+			}
+			else {
+				p.updateDirectionChangeTimer(deltaTime);
+			}
+			moveWithTerrain(p, p.getDirection(), deltaTime);
+		}
+		p.setMovingToFood(false);
+	}
 }
 
 Predator* Ecosystem::senseThreat(Prey& prey) {

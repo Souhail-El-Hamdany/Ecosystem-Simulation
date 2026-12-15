@@ -11,6 +11,11 @@
 #include "TerrainField.h"
 #include <SFML/Graphics.hpp>
 
+namespace SelfTest {
+	int runAll();
+	void testCachedTargetsImpl();
+}
+
 class Ecosystem {
 private:
 	std::mt19937 gen; // Shared random number generator (referenced by all organisms)
@@ -48,9 +53,18 @@ private:
 	// terrain. Falls back to axis-separated slides, then stays in place.
 	void moveWithTerrain(Organism& organism, sf::Vector2f direction, float deltaTime);
 
+	// Sense -> decide -> execute for one organism. Kept separate from the
+	// lifecycle steps in update() so no behavioral branch can skip them.
+	void updatePreyBehavior(Prey& prey, float deltaTime);
+	void updatePredatorBehavior(Predator& predator, float deltaTime);
+
 	TerrainField terrain; // Static world terrain (water/fertile/normal/impassable cells)
 
 	EcosystemStats stats{};
+
+	// SelfTest inspects internals (organism vectors, cached targets) to
+	// verify grid/sensing consistency; not part of the simulation API.
+	friend void SelfTest::testCachedTargetsImpl();
 public:
 	Ecosystem(float height, float width, unsigned int seed);
 

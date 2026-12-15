@@ -184,6 +184,94 @@ void testSpatialGrid() {
 	check(predMismatches == 0, "grid: predicate overload matches filtered brute force");
 }
 
+void testGridMovementAndRemoval() {
+	std::cout << "-- SpatialGrid: movement, staleness, removal --\n";
+	namespace cfg = EcosystemConfig;
+	constexpr float W = 800.0f;
+	constexpr float H = 800.0f;
+	constexpr float CELL = cfg::GRID_CELL_SIZE;
+
+	std::mt19937 gen(7);
+	std::vector<std::unique_ptr<Prey>> prey;
+	auto addPrey = [&](float x, float y) {
+		prey.push_back(std::make_unique<Prey>(sf::Vector2f(x, y), cfg::PREY_INIT_ENERGY,
+			Genome::createRandomPrey(gen), gen));
+	};
+
+	// Two prey in opposite corners of the 8x8 grid (cell size 100).
+	addPrey(150.f, 150.f); // cell (1,1)
+	addPrey(650.f, 650.f); // cell (6,6)
+
+	SpatialGrid<Prey> grid(W, H, CELL);
+	grid.rebuildGrid(prey);
+
+	// Drift inside the same cell: cell membership is unchanged and
+	// nearest() measures live positions, so queries stay consistent
+	// without a rebuild.
+	prey[0]->setPosition(sf::Vector2f(160.f, 155.f));
+	check(grid.nearest(sf::Vector2f(160.f, 155.f), 5.f) == prey[0].get(),
+		"grid: same-cell move needs no rebuild");
+
+	// Cross a cell boundary without rebuilding: the object is still filed
+	// under its old cell, so a query at its new position misses it. This is
+	// the staleness window the update pipeline's rebuild points bound.
+	prey[0]->setPosition(sf::Vector2f(750.f, 750.f)); // cell (7,7), stored in (1,1)
+	check(grid.nearest(sf::Vector2f(750.f, 750.f), 10.f) == nullptr &&
+		bruteNearest(prey, sf::Vector2f(750.f, 750.f), 10.f, W, H) == prey[0].get(),
+		"grid: cross-cell move invisible until rebuild");
+	// The stale cell entry must not produce false hits either: the distance
+	// check uses the live (toroidal) position, so the old cell finds nothing.
+	check(grid.nearest(sf::Vector2f(150.f, 150.f), 10.f) == nullptr,
+		"grid: stale cell entry yields no false positive");
+
+	grid.rebuildGrid(prey);
+	check(grid.nearest(sf::Vector2f(750.f, 750.f), 10.f) == prey[0].get(),
+		"grid: rebuild restores consistency after cell crossing");
+
+	// Fill out the population for the pipeline simulation below.
+	std::uniform_real_distribution<float> px(0.0f, W);
+	std::uniform_real_distribution<float> py(0.0f, H);
+	for (int i = 0; i < 30; ++i) {
+		addPrey(px(gen), py(gen));
+	}
+	grid.rebuildGrid(prey);
+
+	// Removal: an object erased from the source vector must not be returned
+	// once the grid is rebuilt (the pipeline never queries between removal
+	// and rebuild - cleanup runs after all sensing).
+	Prey* removed = prey[0].get();
+	prey.erase(prey.begin());
+	grid.rebuildGrid(prey);
+	check(grid.nearest(sf::Vector2f(750.f, 750.f), 10.f) != removed,
+		"grid: removed object not returned after rebuild");
+
+	// Simulated update pipeline: organisms move every "frame" (positions
+	// wrapped toroidally like handleBoundaries), the grid is rebuilt once
+	// before queries - matching update()'s ordering - and every query must
+	// agree with a brute-force scan of live positions.
+	std::uniform_real_distribution<float> step(-40.f, 40.f);
+	std::uniform_real_distribution<float> qx(0.0f, W);
+	std::uniform_real_distribution<float> qy(0.0f, H);
+	std::uniform_real_distribution<float> qr(5.f, 200.f);
+	int mismatches = 0;
+	for (int frame = 0; frame < 30; ++frame) {
+		for (auto& p : prey) {
+			sf::Vector2f pos = p->getPosition() + sf::Vector2f(step(gen), step(gen));
+			pos.x = std::fmod(pos.x, W);
+			if (pos.x < 0.0f) pos.x += W;
+			pos.y = std::fmod(pos.y, H);
+			if (pos.y < 0.0f) pos.y += H;
+			p->setPosition(pos);
+		}
+		grid.rebuildGrid(prey);
+		for (int q = 0; q < 20; ++q) {
+			mismatches += gridQueryMismatches(prey, grid,
+				sf::Vector2f(qx(gen), qy(gen)), qr(gen), W, H);
+		}
+	}
+	check(mismatches == 0, "grid: rebuild-then-query pipeline stays consistent");
+}
+
 Genome makeTestGenome(float offset) {
 	Genome genome;
 	genome.speed = 2.0f + offset;
@@ -767,9 +855,119 @@ void testReachabilitySensing() {
 
 namespace SelfTest {
 
+// Cached-target consistency: senseThreat/senseFood/senseQuarry store a raw
+// pointer plus a re-query cooldown. When the target dies mid-frame its
+// corpse survives in the graveyard for one extra update, then is destroyed.
+// A resting organism skips sensing while its cooldown ticks down, so by the
+// time it can sense again the cooldown has expired and the stale pointer is
+// overwritten without ever being dereferenced. This test drives that exact
+// scenario for each cache. Lives outside the anonymous namespace because it
+// is a friend of Ecosystem and needs access to the organism vectors.
+void testCachedTargetsImpl() {
+	std::cout << "-- Cached sensed targets --\n";
+	namespace cfg = EcosystemConfig;
+	constexpr float DT = 1.0f / 60.0f;
+
+	Ecosystem eco(800.0f, 800.0f, 2024u);
+	eco.populate(150, 40, 300);
+	eco.update(DT); // builds the spatial grids the sense* queries read
+
+	// sense() performs (or hits) the cache; cached() reads the stored
+	// pointer; cooldown() reports ticks until the next re-query; kill()
+	// removes the target. Returns early when no live target is cached.
+	auto checkStaleCache = [&](const char* label, Organism& org, auto&& sense,
+			auto&& cached, auto&& cooldown, auto&& kill) {
+		auto* target = sense();
+		check(target != nullptr, label);
+		if (target == nullptr) {
+			return;
+		}
+		check(cached() == target, std::string(label) + " sensed target stored");
+		check(cooldown() > 0, std::string(label) + " re-query cooldown armed");
+		kill(target);
+		// Force resting: it skips sensing entirely while stamina regenerates
+		// far slower than the cooldown ticks down.
+		for (int i = 0; i < 400 && !org.isResting(); ++i) {
+			org.updateStamina(1.0f, Effort::Flee);
+		}
+		check(org.isResting(), std::string(label) + " organism resting");
+		for (int i = 0; i < 12; ++i) {
+			eco.update(DT);
+		}
+		check(cooldown() == 0, std::string(label) + " cooldown expires while resting");
+		check(org.isResting(), std::string(label) + " still resting after corpse cleanup");
+		auto* after = sense();
+		check(after != target, std::string(label) + " destroyed target never re-sensed");
+		check(after == nullptr || after->isAlive(), std::string(label) + " re-sensed target is live");
+		check(cached() == after, std::string(label) + " stale pointer overwritten");
+	};
+
+	// --- prey -> predator threat cache ---
+	Prey* threatPrey = nullptr;
+	for (auto& p : eco.prey) {
+		if (p->isResting()) {
+			continue;
+		}
+		if (eco.senseThreat(*p) != nullptr) {
+			threatPrey = p.get();
+			break;
+		}
+	}
+	check(threatPrey != nullptr, "cache: found prey with a predator threat");
+	if (threatPrey != nullptr) {
+		checkStaleCache("threat:", *threatPrey,
+			[&] { return eco.senseThreat(*threatPrey); },
+			[&] { return threatPrey->getThreat(); },
+			[&] { return threatPrey->getThreatCooldown(); },
+			[](Predator* t) { t->die(); });
+	}
+
+	// --- predator -> prey quarry cache ---
+	Predator* quarryPred = nullptr;
+	for (auto& p : eco.predators) {
+		if (p->isResting()) {
+			continue;
+		}
+		if (eco.senseQuarry(*p) != nullptr) {
+			quarryPred = p.get();
+			break;
+		}
+	}
+	check(quarryPred != nullptr, "cache: found predator with sensed prey");
+	if (quarryPred != nullptr) {
+		checkStaleCache("quarry:", *quarryPred,
+			[&] { return eco.senseQuarry(*quarryPred); },
+			[&] { return quarryPred->getQuarry(); },
+			[&] { return quarryPred->getQuarryCooldown(); },
+			[](Prey* t) { t->die(); });
+	}
+
+	// --- prey -> vegetation food cache ---
+	Prey* foodPrey = nullptr;
+	for (auto& p : eco.prey) {
+		if (p->isResting()) {
+			continue;
+		}
+		if (eco.senseFood(*p) != nullptr) {
+			foodPrey = p.get();
+			break;
+		}
+	}
+	check(foodPrey != nullptr, "cache: found prey with sensed vegetation");
+	if (foodPrey != nullptr) {
+		checkStaleCache("food:", *foodPrey,
+			[&] { return eco.senseFood(*foodPrey); },
+			[&] { return foodPrey->getFood(); },
+			[&] { return foodPrey->getFoodCooldown(); },
+			[](Vegetation* v) { v->consume(1.0e9f); });
+	}
+}
+
 int runAll() {
 	std::cout << "=== Ecosystem self-test ===\n";
 	testSpatialGrid();
+	testGridMovementAndRemoval();
+	testCachedTargetsImpl();
 	testTerrain();
 	testInheritance();
 	testMutation();
